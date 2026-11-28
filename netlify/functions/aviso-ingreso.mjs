@@ -76,7 +76,7 @@ function ventana(ev, t) {
       let desde = new Date(desdeChile(w.year, w.month, w.day, 0, 0).getTime() + (ancla - 120) * 60000);
       while (desde > t) desde = new Date(desde.getTime() - 86400000);
       if (t.getTime() - desde.getTime() >= 86400000) desde = new Date(desde.getTime() + 86400000);
-      return { desde, etiqueta: tieneHorario ? "Horario" : null, rango: tieneHorario ? h.inicio + "–" + h.fin : null, citacion: cit != null ? d.citacion : null };
+      return { desde, etiqueta: tieneHorario ? "Horario" : null, rango: tieneHorario ? h.inicio + "–" + h.fin : null, citacion: cit != null && ev.tipo !== "partido" ? d.citacion : null };   // partidos: sin citación en el aviso
     }
     return { desde: desdeChile(w.year, w.month, w.day, 0, 0), etiqueta: null, rango: null };
   }

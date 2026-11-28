@@ -1739,11 +1739,14 @@
       const h = ev.dotacion && typeof ev.dotacion === "object" ? ev.dotacion.horario : null;
       return h && esHoraHM(h.inicio) && esHoraHM(h.fin) ? { inicio: h.inicio, fin: h.fin, cruza: h.fin <= h.inicio } : null;
     }
-    function citacionEv(ev) {
+    // Citación guardada tal cual (también la de partidos antiguos): solo para el número del QR del partido.
+    function citacionGuardada(ev) {
       if (!ev || eventoUsaTurnos(ev)) return null;
       const c = ev.dotacion && typeof ev.dotacion === "object" ? ev.dotacion.citacion : null;
       return esHoraHM(c) ? c : null;
     }
+    // Citación que se MUESTRA. Los partidos no llevan citación de guardias (se oculta en todas partes).
+    function citacionEv(ev) { return esPartido(ev) ? null : citacionGuardada(ev); }
     const horarioTexto = h => `Inicio ${h.inicio} · Término ${h.fin}${h.cruza ? " (día siguiente)" : ""}`;
     const citacionTexto = c => `Citación GG.SS. ${c}`;
     function eventoInfoHTML(ev) {
@@ -3115,9 +3118,10 @@
     }
     // Número del turno vigente para el QR. Cambia 2 h ANTES del inicio de cada turno.
     // PARTIDOS: el código NO rota con la hora. Queda fijo y cambia solo cuando se modifica el horario
-    // o la citación del partido (el número depende de esos valores).
+    // del partido (el número depende del horario y de la citación antigua guardada, que ya no se muestra).
     function qrIndexPartido(ev) {
-      const hu = horarioEv(ev), ci = citacionEv(ev);
+      // Usa la citación guardada (aunque ya no se muestre) para que el QR de partidos antiguos no cambie.
+      const hu = horarioEv(ev), ci = citacionGuardada(ev);
       if (!hu && !ci) return 0;
       return parseInt(qrHash("partido|" + (ci || "") + "|" + (hu ? hu.inicio + "-" + hu.fin : "")).slice(0, 6), 36) % 1000000;
     }
@@ -3141,7 +3145,7 @@
     // Botones bajo el QR (+ aviso si es rotativo). En la empresa se omite el botón "Link".
     function qrBotonesHTML(ev, opts) {
       const conLink = !!(opts && opts.conLink);
-      const nota = qrRotativo(ev) ? `<div class="mt-2 text-center text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 max-w-xs leading-snug">${esPartido(ev) ? `🔒 <b>Código del partido:</b> cambia solo cuando se modifica el horario o la citación. Escanéalo en el lugar.` : qrHoraJornada(ev) ? `🔒 <b>Código por jornada:</b> cambia 2 horas antes ${citacionEv(ev) ? "de la citación de los GG.SS." : "del inicio del evento"} (${esc(qrHoraJornada(ev))}). Escanéalo en el lugar.` : `🔒 <b>Código por turno:</b> cambia 2 horas antes de cada turno. Escanéalo en el lugar.`}</div>` : "";
+      const nota = qrRotativo(ev) ? `<div class="mt-2 text-center text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 max-w-xs leading-snug">${esPartido(ev) ? `🔒 <b>Código del partido:</b> cambia solo cuando se modifica el horario. Escanéalo en el lugar.` : qrHoraJornada(ev) ? `🔒 <b>Código por jornada:</b> cambia 2 horas antes ${citacionEv(ev) ? "de la citación de los GG.SS." : "del inicio del evento"} (${esc(qrHoraJornada(ev))}). Escanéalo en el lugar.` : `🔒 <b>Código por turno:</b> cambia 2 horas antes de cada turno. Escanéalo en el lugar.`}</div>` : "";
       return `<div class="flex gap-2 mt-2 w-full max-w-xs">
         <button id="qrDl" class="btn btn-ghost text-xs flex-1">⬇ PNG</button>
         <button id="qrPr" class="btn btn-ghost text-xs flex-1">🖨 Imprimir</button>
@@ -8620,11 +8624,11 @@
         <div id="m_turno_custom_wrap" hidden>${L("Horas por turno")}<input id="m_turno_custom" type="number" min="1" max="24" step="1" inputmode="numeric" class="fld fld-sm" placeholder="Ej: 10"/></div>
         <div id="m_horario_wrap" hidden>
           <div class="grid grid-cols-2 gap-1.5 mt-1.5">
-            <div class="col-span-2">${L("Citación guardias (GG.SS.)")}<input id="m_hcit" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="HH:MM" class="fld fld-sm hora24" value="${edit && citacionEv(ev) ? esc(citacionEv(ev)) : ""}"/></div>
+            <div class="col-span-2" id="m_hcit_wrap">${L("Citación guardias (GG.SS.)")}<input id="m_hcit" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="HH:MM" class="fld fld-sm hora24" value="${edit && citacionEv(ev) ? esc(citacionEv(ev)) : ""}"/></div>
             <div>${L("Inicio del evento")}<input id="m_hini" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="HH:MM" class="fld fld-sm hora24" value="${edit && horarioEv(ev) ? esc(horarioEv(ev).inicio) : ""}"/></div>
             <div>${L("Término del evento")}<input id="m_hfin" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="HH:MM" class="fld fld-sm hora24" value="${edit && horarioEv(ev) ? esc(horarioEv(ev).fin) : ""}"/></div>
           </div>
-          <p class="text-[11px] text-slate-500 mt-1">Formato 24 h. Ej. partido: citación 12:00, inicio 14:30, término 16:30. Si termina después de medianoche (ej. 23:00 a 05:00) se entiende día siguiente. Si pones fecha "Hasta", es el día en que termina. A la hora de término se borran las fotos y la biometría. Todo es opcional.</p>
+          <p class="text-[11px] text-slate-500 mt-1">Formato 24 h. Ej.: inicio 14:30, término 16:30. Si termina después de medianoche (ej. 23:00 a 05:00) se entiende día siguiente. Si pones fecha "Hasta", es el día en que termina. A la hora de término se borran las fotos y la biometría. Todo es opcional.</p>
         </div>
       </div>
       <label class="flex items-center gap-2 text-xs text-slate-700 select-none cursor-pointer px-1" title="El código QR cambia en cada turno (2 horas antes de su inicio) y solo sirve escaneándolo en el lugar.">
@@ -8682,7 +8686,8 @@
         // La configuración de turnos solo si es evento CON turnos
         const conT = !esPart && selTurnosMode.value === "con";
         document.querySelectorAll("#modalBox .m_tcfg").forEach(el => { el.style.visibility = conT ? "" : "hidden"; });
-        $("#m_horario_wrap").hidden = conT;   // horario único + citación: partidos y eventos SIN turnos
+        $("#m_horario_wrap").hidden = conT;   // horario único: partidos y eventos SIN turnos
+        $("#m_hcit_wrap").hidden = esPart;    // citación de guardias: solo eventos sin turnos (no partidos)
         customWrap.hidden = !conT || selTurno.value !== "custom";
       };
       selTipo.addEventListener("change", aplicarTipo);
@@ -8713,7 +8718,7 @@
         const turnoInicio = tIni || TURNO_INICIO_DEFAULT;
         const fechaHasta = $("#m_fecha_hasta").value || null;
         if (fecha && fechaHasta && fechaHasta < fecha) { toast("La fecha 'Hasta' no puede ser anterior a 'Desde'", false); return; }
-        const hIni = hora24($("#m_hini").value), hFin = hora24($("#m_hfin").value), hCit = hora24($("#m_hcit").value);
+        const hIni = hora24($("#m_hini").value), hFin = hora24($("#m_hfin").value), hCit = esPart ? ((edit && citacionGuardada(ev)) || "") : hora24($("#m_hcit").value);   // partido: conserva la citación antigua (no se muestra) para no cambiar su QR
         if (!usaTurnos && (hIni === null || hFin === null || hCit === null)) { toast("Hora no válida. Usa formato 24 h, ej: 15:00 o 23:00.", false); return; }
         if (!usaTurnos && (!!hIni !== !!hFin)) { toast("Completa inicio y término del evento (o deja ambos vacíos).", false); return; }
         if (!usaTurnos && hIni && hIni === hFin) { toast("El inicio y el término del evento no pueden ser iguales.", false); return; }
