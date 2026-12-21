@@ -2,3 +2,10 @@
   Cache-Control: no-cache, no-store, must-revalidate
 /
   Cache-Control: no-cache, no-store, must-revalidate
+# Imágenes y sonidos fijos del sitio (avatares de los guardias, fondo, logos): el navegador los
+# guarda 1 día y no vuelve a pedirlos al servidor cada vez que se abre la página.
+# (Si cambias una imagen dejando el MISMO nombre, puede tardar hasta 1 día en verse en cada equipo.)
+/images/*
+  Cache-Control: public, max-age=86400
+/sonidos/*
+  Cache-Control: public, max-age=86400
