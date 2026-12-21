@@ -1538,6 +1538,10 @@
       return (asist || []).filter(a => { const tn = calcularTurno(a.hora_ingreso, ev); return !(tn && Date.now() > tn.fin.getTime() + GRACIA_TURNO_MS); });
     }
 
+    // Turnos de 12 h: "Día" o "Noche" según la HORA REAL de inicio del turno (no según su orden).
+    // Así un evento configurado con inicio 20:00 igual llama "Día" al turno de 08:00 a 20:00.
+    function nombreDiaNoche(inicio) { const h = inicio.getHours(); return h >= 6 && h < 18 ? "Día" : "Noche"; }
+
     function calcularTurno(iso, ev) {
       if (!iso) return null;
       if (!eventoUsaTurnos(ev)) return null;              // sin turnos / partido: no se agrupa por turno
@@ -1572,7 +1576,7 @@
       const fin = new Date(inicio.getTime() + H * 3600000);
 
       const numero = idx + 1;
-      const nombre = perDay === 2 ? (idx === 0 ? "Día" : "Noche") : ("T" + numero);
+      const nombre = perDay === 2 ? nombreDiaNoche(inicio) : ("T" + numero);
       const etiqueta = perDay === 2 ? ("Turno " + nombre) : ("Turno " + numero);
       const fecha = pad2(inicio.getDate()) + "/" + pad2(inicio.getMonth() + 1);
       const rango = fmtHM(inicio) + "–" + fmtHM(fin);
@@ -1643,7 +1647,7 @@
       for (let j = 0; j < perDay; j++) {
         const inicio = new Date(baseStart + j * H * 3600000);
         const fin = new Date(inicio.getTime() + H * 3600000);
-        const nombre = perDay === 2 ? (j === 0 ? "Día" : "Noche") : ("T" + (j + 1));
+        const nombre = perDay === 2 ? nombreDiaNoche(inicio) : ("T" + (j + 1));
         const etiqueta = perDay === 2 ? ("Turno " + nombre) : ("Turno " + (j + 1));
         const fecha = pad2(inicio.getDate()) + "/" + pad2(inicio.getMonth() + 1);
         const rango = fmtHM(inicio) + "–" + fmtHM(fin);
