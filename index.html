@@ -156,6 +156,9 @@
     #app { flex: 1 0 auto; display: flex; flex-direction: column; }
     #app > * { flex: 1 0 auto; }   /* la vista llena todo el alto de #app */
     #creditos { flex-shrink: 0; }
+    /* Celular: nada del contenido puede ensanchar la página. Si la ensancha, el navegador agranda
+       también las ventanas fijas (#modal) y quedan cortadas, con la ✕ fuera de la pantalla. */
+    @media (max-width: 767px) { #app { overflow-x: clip; } }
 
     /* Fondo (imagen) con leve desenfoque, en una capa detrás del contenido */
     body::before {
@@ -341,7 +344,7 @@
         height: 16px
       }
 
-      .barMovil>div:last-child {
+      .barMovil>div:last-of-type {
         gap: 3px !important
       }
 
@@ -1282,6 +1285,11 @@
       -webkit-backdrop-filter: blur(5px);
       backdrop-filter: blur(5px);
     }
+
+    #modalBox { overscroll-behavior: contain; }
+    /* Con una ventana abierta, los botones flotantes no se ponen encima de ella. */
+    #modal[style*="display: flex"] ~ #lupaConsultaBtn,
+    #modal[style*="display: flex"] ~ #scrollTopBtn { display: none !important; }
 
     /* ===== Calendario de turno de los JPL (modal «Juzgado de turno») ===== */
     .jplCals { display: grid; grid-template-columns: 1fr; gap: .75rem; }
@@ -2649,9 +2657,9 @@
       const c = err && (err.code || ""); const m = ((err && (err.message || err.details)) || "").toLowerCase();
       return c === "23505" || m.includes("duplicate") || m.includes("unique") || m.includes("ya registrad");
     }
-    function openModal(html) { const mb = $("#modalBox"); mb.className = "card w-full max-w-md p-5 max-h-[90vh] overflow-auto"; mb.style.maxWidth = ""; mb.innerHTML = html; const mo = $("#modal"); mo.style.alignItems = ""; mo.style.padding = ""; mo.style.display = "flex"; }
+    function openModal(html) { const mb = $("#modalBox"); mb.className = "card w-full max-w-md p-5 max-h-[90vh] overflow-auto"; mb.style.maxWidth = ""; mb.innerHTML = html; mb.scrollTop = 0; const mo = $("#modal"); mo.style.alignItems = ""; mo.style.padding = ""; mo.style.display = "flex"; }
     // Modal ancho (para tablas tipo escritorio); en celular ocupa todo el ancho disponible.
-    function openModalWide(html, anchoMax) { const mb = $("#modalBox"); mb.className = "card w-full max-w-5xl p-4 sm:p-5 max-h-[92vh] overflow-auto"; mb.style.maxWidth = anchoMax || ""; mb.innerHTML = html; $("#modal").style.display = "flex"; }
+    function openModalWide(html, anchoMax) { const mb = $("#modalBox"); mb.className = "card w-full max-w-5xl p-4 sm:p-5 max-h-[92vh] overflow-auto"; mb.style.maxWidth = anchoMax || ""; mb.innerHTML = html; mb.scrollTop = 0; $("#modal").style.display = "flex"; }
     function closeModal() { $("#modal").style.display = "none"; }
     $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
 
@@ -4674,11 +4682,10 @@
 
     <div class="card">
       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-2 border-b border-slate-100">
-        <div class="barMovil flex items-center justify-between gap-1.5 w-full sm:w-auto">
+        <div class="barMovil flex flex-wrap items-center justify-between gap-1.5 w-full sm:w-auto">
           <div class="font-semibold text-slate-700 text-xs sm:text-sm flex items-center gap-1 sm:gap-1.5 flex-nowrap flex-shrink-0">
             <span class="hmChip bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-lg text-xs font-semibold text-slate-700 whitespace-nowrap" title="Hombres">👨 ${nH} <span class="text-slate-400 font-normal">H</span></span>
             <span class="hmChip bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-lg text-xs font-semibold text-slate-700 whitespace-nowrap" title="Mujeres">👩 ${nM} <span class="text-slate-400 font-normal">M</span></span>
-            ${ADMIN_STATE.turnoFiltro !== "all" && turnosMap[ADMIN_STATE.turnoFiltro] ? `<span class="text-indigo-600 font-normal text-xs ml-0.5">${esc(turnosMap[ADMIN_STATE.turnoFiltro].etiquetaLarga)}</span>` : ""}
           </div>
           <div class="flex items-center gap-1 flex-shrink-0 md:hidden">
             <button id="consultarMovil" type="button" class="btn h-8 sm:h-9 !py-0 !px-2 text-xs font-extrabold text-[#0f5323] bg-emerald-50 rounded-lg flex items-center justify-center gap-1 whitespace-nowrap" style="border:1.5px solid #0f5323 !important" title="Consultar guardia en Zosepcar" aria-label="Consultar guardia"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M10.3 15H7a4 4 0 0 0-4 4v2"/><circle cx="17" cy="17" r="3"/><path d="m21 21-1.9-1.9"/></svg><span class="hidden sm:inline">Consultar</span></button>
@@ -4687,6 +4694,8 @@
             ${lockBtnHTML("lockMovilBtn", "flex")}
             <button id="compartirMovil" class="btn btn-ghost h-8 sm:h-9 !py-0 !px-2 flex items-center justify-center" title="Compartir (PDF o Excel)" aria-label="Compartir"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 16V3"/><path d="M8 7l4-4 4 4"/></svg></button>
           </div>
+          <!-- En celular el turno filtrado va en su propia línea: junto a los botones ensanchaba toda la página. -->
+          ${ADMIN_STATE.turnoFiltro !== "all" && turnosMap[ADMIN_STATE.turnoFiltro] ? `<span class="text-indigo-600 font-normal text-xs ml-0.5 basis-full sm:basis-auto min-w-0">${esc(turnosMap[ADMIN_STATE.turnoFiltro].etiquetaLarga)}</span>` : ""}
         </div>
         <!-- PC/tablet: totales del turno dentro del recuadro (reemplazan el recuadro "Resumen de acreditaciones") -->
         <div id="admTotales" class="hidden md:flex items-center gap-1.5">
@@ -5701,8 +5710,8 @@
     }
     function detalleFila(icon, label, valueHTML) {
       return `<div class="flex items-start justify-between gap-3 py-2 border-b border-slate-100 last:border-0" style="font-size:15px">
-      <span class="text-slate-500 flex items-center gap-2 flex-shrink-0">${icon ? icon + " " : ""}${esc(label)}</span>
-      <span class="text-slate-800 font-medium text-right">${valueHTML}</span>
+      <span class="text-slate-500 flex items-center gap-2 min-w-0">${icon ? icon + " " : ""}${esc(label)}</span>
+      <span class="text-slate-800 font-medium text-right" style="overflow-wrap:break-word">${valueHTML}</span>
     </div>`;
     }
     function modalDetalleGuardia(a, ev, opts) {
@@ -5745,7 +5754,7 @@
       <button id="dg_x" class="text-slate-400 hover:text-slate-700 text-xl leading-none flex-shrink-0">✕</button>
     </div>
     <div class="text-center mb-3">
-      <div><span class="inline-block font-bold text-lg ${nameColor} leading-tight${nameBox ? ' rounded-lg px-3 py-1 ' + nameBox : ''}">${esc(nomFull)}</span></div>
+      <div><span style="overflow-wrap:anywhere" class="inline-block font-bold text-lg ${nameColor} leading-tight${nameBox ? ' rounded-lg px-3 py-1 ' + nameBox : ''}">${esc(nomFull)}</span></div>
       <div class="inline-block mt-1.5">${esSup ? "" : vigenciaPill(v)}${g.fecha_ultimo_examen ? ` <span class="text-[11px] font-semibold text-slate-500 align-middle">${esSup ? "Autorización" : "Examen"}: ${esc(fechaFmt(g.fecha_ultimo_examen))}</span>` : ""}${a.es_supervisor ? ` <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 align-middle">🤵 SUPERVISOR</span>` : ""}${esSPD(g, a) ? ` <span class="text-[11px] font-bold px-2 py-0.5 rounded-full align-middle" style="background:#1b3a8f;color:#ffffff" title="Autorizado por la Subsecretaría de Prevención del Delito">SPD</span>` : ""}</div>
     </div>
     ${tieneFicha(g) ? `<div class="rounded-xl border-2 border-red-500 bg-red-50 px-3 py-2 mb-3">
@@ -5757,7 +5766,7 @@
     </div>` : ""}
     <div class="text-sm">
       ${detalleFila("", "RUT", `<button id="dg_rut" type="button" data-rut="${esc(a.rut)}" class="font-mono text-base font-bold text-slate-800 active:opacity-60 inline-flex items-center gap-1" title="Tocar para copiar el RUT">${esc(a.rut)} <span class="text-slate-400 text-xs">⧉</span></button>`)}
-      ${detalleFila("", a.es_supervisor ? "Fecha Resolución" : "Fecha de curso (examen)", esc(fechaFmt(g.fecha_ultimo_examen)))}
+      ${detalleFila("", a.es_supervisor ? "Fecha Resolución" : "Fecha de curso (examen)", `<span class="whitespace-nowrap">${esc(fechaFmt(g.fecha_ultimo_examen))}</span>`)}
       ${eventoUsaTurnos(ev) ? detalleFila("🕑", "Turno", tn ? `${esc(tn.etiqueta)} <span class="text-slate-400 font-normal">(${esc(tn.rango)})</span>` : "—") : ""}
       ${(() => { const mp = empresa ? EMPRESA_STATE._puestosMap : ADMIN_STATE._puestosMap; return (a.puesto_id && mp && mp[a.puesto_id]) ? detalleFila("📍", "Puesto / Facción", `<button data-goto-puesto="${esc(a.puesto_id)}" class="font-semibold text-indigo-600 underline decoration-dotted cursor-pointer" title="Ver en el mapa">${esc(mp[a.puesto_id])} ›</button>`) : ""; })()}
       ${detalleFila("🕓", "Ingreso", esc(horaFmt(a.hora_ingreso)))}
