@@ -8,6 +8,9 @@
 // directo desde R2 (sin costo de descarga). Acciones (POST JSON a /.netlify/functions/fotos):
 //   { accion: "subir",  evento_id, asistencia_id, tipo, tipoMini } -> enlaces PUT (foto + miniatura)
 //   { accion: "ver",    pin, paths: ["<evento>/<asistencia>.webp", ...] } -> { urls: {path: url}, vence }
+//   { accion: "ver_mini", slug, asistencias: [id, ...] } -> { urls: {path_t: url}, vence }
+//      (vista empresa, SIN PIN: solo miniaturas, nunca la foto completa, de ese evento y de
+//       ingresos de las últimas 12 h; lo comprueba esta función en Supabase)
 //   { accion: "bajar",  pin, paths: [...] } -> miniaturas en base64 (respaldo del PDF/Excel)
 //      (ver y bajar exigen el PIN de administrador: sin él responden 401)
 //   { accion: "borrar", pin, paths: [...] } | { accion: "borrar", pin, prefijo: "<evento_id>" }
@@ -103,6 +106,22 @@ async function asistenciaParaSubir(evId, asisId) {
   return { conFoto: !!d[0].foto_url, creadaMs: isNaN(c) ? null : c };
 }
 
+// VISTA EMPRESA: ids de las asistencias del evento (por el slug de su enlace) cuya foto está en R2 y
+// que ingresaron hace menos de 12 h. Devuelve null si el evento no existe.
+const EMPRESA_MS = 12 * 60 * 60 * 1000;
+async function fotosDeEmpresa(slug) {
+  const pedir = async q => {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/${q}`, { headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${SUPABASE_ANON_KEY}` } });
+    if (!r.ok) throw new Error("supabase " + r.status);
+    return r.json();
+  };
+  const ev = await pedir(`eventos?select=id&slug=eq.${encodeURIComponent(slug)}&limit=1`);
+  if (!Array.isArray(ev) || !ev.length) return null;
+  const desde = encodeURIComponent(new Date(Date.now() - EMPRESA_MS).toISOString());
+  const as = await pedir(`asistencias?select=id,foto_url&evento_id=eq.${ev[0].id}&hora_ingreso=gt.${desde}&order=hora_ingreso.desc`);
+  return { evento: ev[0].id, ids: new Set(as.filter(a => String(a.foto_url || "").startsWith("r2:")).map(a => a.id)) };
+}
+
 // Devuelve cuántas se borraron y cuáles fallaron (para que el panel no olvide su referencia).
 async function borrarClaves(cfg, claves) {
   let n = 0;
@@ -188,6 +207,22 @@ export default async (req) => {
       const fecha = inicioVentana();
       const urls = {};
       for (const p of paths) if (typeof p === "string" && RE_RUTA.test(p)) urls[p] = prefirmar(cfg, { metodo: "GET", clave: p, fecha, expira: VIGENCIA_S });
+      return json({ urls, vence: fecha.getTime() + VIGENCIA_S * 1000 });
+    }
+
+    // Vista empresa: solo la miniatura del perfil. La foto completa sigue exigiendo el PIN.
+    if (b.accion === "ver_mini") {
+      const slug = typeof b.slug === "string" ? b.slug : "";
+      if (!slug || slug.length > 200) return json({ error: "evento inválido" }, 400);
+      const d = await fotosDeEmpresa(slug);
+      if (!d) return json({ error: "evento no encontrado" }, 404);
+      const fecha = inicioVentana();
+      const urls = {};
+      for (const id of Array.isArray(b.asistencias) ? b.asistencias.slice(0, 300) : []) {
+        if (typeof id !== "string" || !RE_UUID.test(id) || !d.ids.has(id)) continue;
+        const p = `${d.evento}/${id}_t.webp`;
+        urls[p] = prefirmar(cfg, { metodo: "GET", clave: p, fecha, expira: VIGENCIA_S });
+      }
       return json({ urls, vence: fecha.getTime() + VIGENCIA_S * 1000 });
     }
 
