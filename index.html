@@ -1490,12 +1490,13 @@
        ========================================================================= */
     // FOTOS DE INGRESO: se archivan FOTO_RETENCION_DIAS días (también las de partidos archivados).
     // El administrador las recibe todas. La vista EMPRESA las ve solo durante FOTO_EMPRESA_MS (12 h)
-    // desde cada ingreso, sin poder descargarlas; en el historial no se le entregan.
+    // desde cada ingreso y SOLO en miniatura (sin ampliar ni descargar); en el historial no se le entregan.
     // La distribución pública nunca recibe fotos.
     const FOTO_RETENCION_DIAS = 30;
     const FOTO_EMPRESA_MS = 12 * 3600 * 1000;
     let VER_FOTOS = false;              // true solo dentro del panel del administrador (renderAdmin)
     let VER_FOTOS_EMPRESA = false;      // true solo en la vista empresa (renderEmpresa)
+    let SLUG_EMPRESA = "";              // evento de la vista empresa abierta (para pedir sus miniaturas)
     // HISTORIAL DE PARTIDOS: la tabla partidos_historial_asist no tiene columnas para "supervisor"
     // ni "SPD", así que se guardan como marca en su columna de texto 'vigencia' (que la app no usa
     // para nada más: la vigencia se recalcula siempre con la fecha de examen).
@@ -2078,10 +2079,13 @@
         const enR2 = pendientes.filter(esR2), faltan = pendientes.filter(p => !esR2(p));
         for (let i = 0; i < enR2.length; i += 200) {
           const lote = enR2.slice(i, i + 200);
-          const pin = pinAdmin();
-          if (!pin) continue;   // ver fotos exige el PIN de administrador (lo comprueba la función)
+          // Empresa: solo miniaturas de su evento (la función lo comprueba). Lo demás exige el PIN.
+          const empresa = VER_FOTOS_EMPRESA && !VER_FOTOS, pin = empresa ? "" : pinAdmin();
+          if (!empresa && !pin) continue;
           try {
-            const d = await apiFotos({ accion: "ver", pin, paths: lote.map(p => p.slice(3)) });
+            const d = await apiFotos(empresa
+              ? { accion: "ver_mini", slug: SLUG_EMPRESA, asistencias: lote.map(p => p.split("/").pop().replace(/_t\.webp$/, "")) }
+              : { accion: "ver", pin, paths: lote.map(p => p.slice(3)) });
             lote.forEach(p => { const u = d.urls && d.urls[p.slice(3)]; if (u) firmas.set(p, { url: u, vence: d.vence }); });
           } catch (e) { console.warn("firmar fotos R2:", e && e.message); }
         }
@@ -2103,12 +2107,12 @@
       // Miniatura liviana (120x160, ~4 KB) que se sube junto a cada foto: las listas, el mapa y los
       // PDF/Excel usan la miniatura; la foto completa solo se baja al ampliarla.
       const rutaMini = path => String(path).replace(/\.webp$/, "_t.webp");
-      // Firma miniatura (o la foto completa si no hay miniatura) y la deja en obj[campo].
+      // Firma miniatura (o, solo para el admin, la foto completa si no hay miniatura) y la deja en obj[campo].
       async function ponerFotos(items, rutaDe, campo) {
         const conRuta = items.map(it => [it, rutaDe(it)]).filter(([, r]) => r);
         if (!conRuta.length) return;
         const minis = await firmarRutas(conRuta.map(([, r]) => rutaMini(r)));
-        const sinMini = conRuta.filter(([, r]) => !minis.get(rutaMini(r)));
+        const sinMini = VER_FOTOS ? conRuta.filter(([, r]) => !minis.get(rutaMini(r))) : [];
         const completas = sinMini.length ? await firmarRutas(sinMini.map(([, r]) => r)) : new Map();
         conRuta.forEach(([it, r]) => { it[campo] = minis.get(rutaMini(r)) || completas.get(r) || null; });
       }
@@ -5748,7 +5752,10 @@
         ${(!empresa && a.foto_url)
           // Foto de ingreso en el círculo (tocar = ver la foto en grande); sin foto, el avatar de siempre.
           ? `<button id="dg_foto_btn" type="button" class="w-11 h-11 rounded-full overflow-hidden flex-shrink-0 ring-2 ring-emerald-500 bg-slate-100 active:opacity-80" title="Ver foto de ingreso"><img src="${esc(a.foto_url)}" alt="Foto de ingreso" class="w-full h-full object-cover" loading="lazy"></button>`
-          : `<span class="w-9 h-9 rounded-full overflow-hidden flex-shrink-0 ring-1 ring-black/10" aria-hidden="true">${avatarSVG(_sexG, a.rut)}</span>`}
+          // Empresa: misma miniatura del listado, sin poder ampliarla.
+          : (empresa && fotoEmpresaVigente(a))
+            ? `<span class="w-11 h-11 rounded-full overflow-hidden flex-shrink-0 ring-2 ring-emerald-500" aria-hidden="true" ${FOTO_EMPRESA_ATTR} style="background-image:url('${esc(a.foto_url)}');${FOTO_EMPRESA_CSS}"></span>`
+            : `<span class="w-9 h-9 rounded-full overflow-hidden flex-shrink-0 ring-1 ring-black/10" aria-hidden="true">${avatarSVG(_sexG, a.rut)}</span>`}
         <h2 class="font-bold text-slate-800 text-sm tracking-wide">DETALLE DE GUARDIA</h2>
       </div>
       <button id="dg_x" class="text-slate-400 hover:text-slate-700 text-xl leading-none flex-shrink-0">✕</button>
@@ -9151,7 +9158,8 @@
       if (recien.length) toast(`🔴 ${recien.length === 1 ? "Nuevo guardia" : recien.length + " guardias nuevos"}: ${recien.join(", ")} · pendiente de aprobación del administrador`, false, 7000);
     }
     async function renderEmpresa(slug, opts) {
-      VER_FOTOS_EMPRESA = false;  // la empresa NO ve fotos: ver fotos exige el PIN de administrador
+      VER_FOTOS_EMPRESA = true;   // la empresa ve solo la miniatura del perfil, durante 12 h desde el ingreso
+      SLUG_EMPRESA = slug;
       app.innerHTML = `<div class="min-h-screen flex items-center justify-center text-slate-400">Cargando…</div>`;
       let ev = null; try { ev = await Data.getEventoBySlug(slug); } catch (e) { }
       if (!ev) { app.innerHTML = `<div class="min-h-screen flex items-center justify-center p-6"><div class="card p-6 text-center"><div class="text-4xl mb-2">🚫</div><h1 class="font-bold text-slate-800">Evento no encontrado</h1></div></div>`; return; }
