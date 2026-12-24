@@ -24,7 +24,7 @@
 // borran las filas del historial (RUT, nombre, teléfono...), y queda solo la cabecera (partido, fecha, total).
 // No se toca la base de guardias (guardias_central) ni el evento.
 
-import { prefirmar } from "./fotos.mjs";
+import { prefirmar, instanteChile } from "./fotos.mjs";
 import { normRut } from "./biometria/logica.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://ixdpjkfkbndcijowynxn.supabase.co";
@@ -35,7 +35,6 @@ export const RETENCION_MS = 0;   // se borra al terminar el evento (sin plazo ad
 // creando justo mientras se registra la asistencia.
 const MARGEN_BIO_MS = 15 * 60 * 1000;
 export const RETENCION_ASIS_MS = 11 * 24 * 60 * 60 * 1000;   // registro de asistencia: 11 días después del término (igual que DIAS_REGISTRO en index.html)
-const ZONA = "America/Santiago";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const RE_UUID = new RegExp(`^${UUID}$`, "i");
 const RE_RUTA = new RegExp(`^${UUID}/${UUID}(_t)?\\.webp$`, "i");
@@ -48,22 +47,6 @@ function configR2() {
   if (!/^https?:\/\//.test(endpoint)) endpoint = "https://" + endpoint;
   if (endpoint.toLowerCase().endsWith("/" + bucket)) endpoint = endpoint.slice(0, -(bucket.length + 1));
   return { id, secret, endpoint, bucket, host: new URL(endpoint).host };
-}
-
-// Diferencia (ms) entre la hora de Chile y UTC en el instante `ms`.
-function desfaseChile(ms) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-    timeZone: ZONA, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
-  }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
-  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
-}
-// Instante UTC (ms) de una fecha "YYYY-MM-DD" + minutos desde las 00:00, en hora de Chile.
-function instanteChile(fecha, minutos = 0) {
-  const [y, m, d] = String(fecha).slice(0, 10).split("-").map(Number);
-  const local = Date.UTC(y, m - 1, d) + minutos * 60000;
-  let ms = local - desfaseChile(local);
-  ms = local - desfaseChile(ms);   // segunda pasada por si cae en cambio de horario
-  return ms;
 }
 
 // Momento en que termina el evento (ms UTC) o null si no tiene fecha.

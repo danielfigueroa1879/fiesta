@@ -1489,14 +1489,14 @@
          según la hora de ingreso.
        ========================================================================= */
     // FOTOS DE INGRESO: se archivan FOTO_RETENCION_DIAS días (también las de partidos archivados).
-    // El administrador las recibe todas. La vista EMPRESA las ve solo durante FOTO_EMPRESA_MS (12 h)
-    // desde cada ingreso y SOLO en miniatura (sin ampliar ni descargar); en el historial no se le entregan.
+    // El administrador las recibe todas. La vista EMPRESA las ve solo hasta FOTO_EMPRESA_MS (4 h)
+    // después de que empieza el turno (sin turnos: desde el ingreso) y SOLO en miniatura (sin ampliar ni descargar); en el historial no se le entregan.
     // La distribución pública nunca recibe fotos.
     const FOTO_RETENCION_DIAS = 30;
-    const FOTO_EMPRESA_MS = 12 * 3600 * 1000;
+    const FOTO_EMPRESA_MS = 4 * 3600 * 1000;
     let VER_FOTOS = false;              // true solo dentro del panel del administrador (renderAdmin)
     let VER_FOTOS_EMPRESA = false;      // true solo en la vista empresa (renderEmpresa)
-    let SLUG_EMPRESA = "";              // evento de la vista empresa abierta (para pedir sus miniaturas)
+    let EV_EMPRESA = null;              // evento de la vista empresa abierta (para pedir sus miniaturas y su plazo)
     // HISTORIAL DE PARTIDOS: la tabla partidos_historial_asist no tiene columnas para "supervisor"
     // ni "SPD", así que se guardan como marca en su columna de texto 'vigencia' (que la app no usa
     // para nada más: la vigencia se recalcula siempre con la fecha de examen).
@@ -1522,8 +1522,11 @@
       return { ...r, es_supervisor: m === "GUARDIA" ? false : (!!(r && r.es_supervisor) || m === "SUPERVISOR"), spd: !!(r && r.spd) || m === "SPD" || m === "SPD_OK", spd_verificado: !!(r && r.spd_verificado) || m === "SPD_OK" };
     }
     // ¿Quien mira recibe las fotos de ingreso? (admin y empresa: sí; vista pública: no)
-    function fotoEmpresaEnPlazo(a) { return !!a && Date.now() - new Date(a.hora_ingreso || 0).getTime() < FOTO_EMPRESA_MS; }
-    // ¿Quien mira recibe la foto de esta asistencia? (admin: siempre; empresa: 12 h; público: no)
+    // Hasta cuándo (ms) la ve la empresa: 4 h desde el inicio del turno; sin turnos, desde el ingreso.
+    // La función "fotos" aplica el mismo plazo en el servidor (limiteEmpresa).
+    function limiteFotoEmpresa(a) { const tn = calcularTurno(a.hora_ingreso, EV_EMPRESA); return (tn ? tn.inicio : new Date(a.hora_ingreso || 0)).getTime() + FOTO_EMPRESA_MS; }
+    function fotoEmpresaEnPlazo(a) { return !!a && !!EV_EMPRESA && Date.now() < limiteFotoEmpresa(a); }
+    // ¿Quien mira recibe la foto de esta asistencia? (admin: siempre; empresa: 4 h; público: no)
     function fotoVisible(a) { return VER_FOTOS || (VER_FOTOS_EMPRESA && fotoEmpresaEnPlazo(a)); }
     const TURNO_HORAS_DEFAULT = 12;      // turno de 12 horas (día/noche)
     const TURNO_INICIO_DEFAULT = "08:00"; // inicio del primer turno
@@ -2084,7 +2087,7 @@
           if (!empresa && !pin) continue;
           try {
             const d = await apiFotos(empresa
-              ? { accion: "ver_mini", slug: SLUG_EMPRESA, asistencias: lote.map(p => p.split("/").pop().replace(/_t\.webp$/, "")) }
+              ? { accion: "ver_mini", slug: EV_EMPRESA.slug, asistencias: lote.map(p => p.split("/").pop().replace(/_t\.webp$/, "")) }
               : { accion: "ver", pin, paths: lote.map(p => p.slice(3)) });
             lote.forEach(p => { const u = d.urls && d.urls[p.slice(3)]; if (u) firmas.set(p, { url: u, vence: d.vence }); });
           } catch (e) { console.warn("firmar fotos R2:", e && e.message); }
@@ -2229,7 +2232,7 @@
       }
       const api = {
         onChange(f) { listeners.push(f); conectarRT(); return () => { listeners = listeners.filter(x => x !== f) }; },
-        // Olvida la memoria corta (p. ej. cuando vence la foto de 12 h de la vista empresa).
+        // Olvida la memoria corta (p. ej. cuando vence la foto de 4 h de la vista empresa).
         refrescar() { invalidar(TODO); },
         // Verifica la clave EN EL SERVIDOR (función RPC). La contraseña real vive en Supabase, no en este código.
         async verificarClave(nombre, clave) { const { data, error } = await sb.rpc("verificar_clave", { p_nombre: nombre, p_clave: clave }); if (error) throw error; return data === true; },
@@ -2259,7 +2262,7 @@
           // Para VER/DESCARGAR una foto ampliada, el admin pide un enlace NUEVO al hacer clic
           // (ver signFoto + verFotoIngresoModal), de modo que la descarga nunca falla por caducidad.
           // Fuera del panel admin la foto no se entrega (ni se firma su enlace), salvo a la
-          // empresa durante 12 h desde el ingreso (sin descarga).
+          // empresa hasta 4 h después de iniciado el turno (solo miniatura).
           // foto_path = lo que dice la BASE (sirve para archivar aunque falle el enlace para verla).
           as.forEach(a => { a.foto_path = a.foto_url || null; if (esR2(a.foto_url)) fotosR2.add(a.id); if (!fotoVisible(a)) a.foto_url = null; });
           await ponerFotos(as, a => a.foto_url ? rutaFotoAsis(evId, a.id) : null, "foto_url");
@@ -3375,7 +3378,7 @@
 
         <button id="g_submit" class="btn btn-p w-full text-base" disabled>Ingrese su RUT</button>
         ${fotoRequerida ? `<div class="mt-3 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-          <p class="text-[11px] text-slate-500 leading-snug" style="text-align:justify">🔒 <b>Aviso de datos (Ley N° 19.628, vigente; y Ley N° 21.719 desde el 01-12-2026):</b> al presionar el botón aceptas que tu <b>fotografía</b> se capture y conserve <b>únicamente</b> para el control e identificación de ingreso a este evento. La empresa a cargo del evento podrá ver una versión pequeña de tu fotografía durante 12 horas desde tu ingreso. La fotografía se <b>borra automáticamente al terminar el evento</b>. <span id="g_avisoBio">No se realiza reconocimiento facial.</span> Los datos se procesan de forma <b>cifrada</b>.</p>
+          <p class="text-[11px] text-slate-500 leading-snug" style="text-align:justify">🔒 <b>Aviso de datos (Ley N° 19.628, vigente; y Ley N° 21.719 desde el 01-12-2026):</b> al presionar el botón aceptas que tu <b>fotografía</b> se capture y conserve <b>únicamente</b> para el control e identificación de ingreso a este evento. La empresa a cargo del evento podrá ver una versión pequeña de tu fotografía solo durante las primeras 4 horas del turno (o desde tu ingreso, si el evento no tiene turnos). La fotografía se <b>borra automáticamente al terminar el evento</b>. <span id="g_avisoBio">No se realiza reconocimiento facial.</span> Los datos se procesan de forma <b>cifrada</b>.</p>
         </div>` : ""}
       </div>
 
@@ -9158,11 +9161,11 @@
       if (recien.length) toast(`🔴 ${recien.length === 1 ? "Nuevo guardia" : recien.length + " guardias nuevos"}: ${recien.join(", ")} · pendiente de aprobación del administrador`, false, 7000);
     }
     async function renderEmpresa(slug, opts) {
-      VER_FOTOS_EMPRESA = true;   // la empresa ve solo la miniatura del perfil, durante 12 h desde el ingreso
-      SLUG_EMPRESA = slug;
+      VER_FOTOS_EMPRESA = true;   // la empresa ve solo la miniatura del perfil, hasta 4 h después de iniciado el turno
       app.innerHTML = `<div class="min-h-screen flex items-center justify-center text-slate-400">Cargando…</div>`;
       let ev = null; try { ev = await Data.getEventoBySlug(slug); } catch (e) { }
       if (!ev) { app.innerHTML = `<div class="min-h-screen flex items-center justify-center p-6"><div class="card p-6 text-center"><div class="text-4xl mb-2">🚫</div><h1 class="font-bold text-slate-800">Evento no encontrado</h1></div></div>`; return; }
+      EV_EMPRESA = ev;
       // Link "solo vista" (?ver=...): se valida la firma y el vencimiento de 12 h.
       const ver = new URLSearchParams(location.search).get("ver");
       SOLO_VISTA = !!(opts && opts.soloVista);
@@ -9387,14 +9390,14 @@
       await paint();
       // Sin refresco periódico: la vista se actualiza SOLO cuando llega un cambio en tiempo real.
       // Además se programa un repintado justo cuando vence algo por hora: la foto de un ingreso
-      // (12 h) o el fin de un turno (pasa al historial), para no mostrar nada fuera de plazo.
+      // (4 h) o el fin de un turno (pasa al historial), para no mostrar nada fuera de plazo.
       if (EMPRESA_STATE._tick) clearInterval(EMPRESA_STATE._tick);
       const programarVencimiento = async () => {
         clearTimeout(EMPRESA_STATE._vence);
         let as = []; try { as = await Data.listAsistencias(ev.id); } catch (_) { return; }
         const ahora = Date.now(), tiempos = [];
         as.forEach(a => {
-          if (a.foto_url) tiempos.push(new Date(a.hora_ingreso).getTime() + FOTO_EMPRESA_MS);
+          if (a.foto_url) tiempos.push(limiteFotoEmpresa(a));
           const tn = eventoUsaTurnos(ev) ? calcularTurno(a.hora_ingreso, ev) : null;
           if (tn) tiempos.push(tn.fin.getTime() + GRACIA_TURNO_MS);
         });
