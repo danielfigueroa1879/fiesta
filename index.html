@@ -1255,6 +1255,9 @@
       text-shadow: 0 1px 1px rgba(15, 23, 42, .22);
     }
     .gName { color: #0f172a !important; font-weight: 700; }
+    /* Nombre según el género: hombre azul, mujer rojo. */
+    .gName.gH { color: #1d4ed8 !important; }
+    .gName.gM { color: #b91c1c !important; }
     .gChev { color: #64748b; display: flex; align-items: center; }
     html[data-theme="dark"] .gCardWrap { background: #1b2027; }
     html[data-theme="dark"] .filaMov {
@@ -1263,6 +1266,8 @@
       box-shadow: 0 3px 8px rgba(0, 0, 0, .5);
     }
     html[data-theme="dark"] .gName { color: #f1f5f9 !important; }
+    html[data-theme="dark"] .gName.gH { color: #93c5fd !important; }
+    html[data-theme="dark"] .gName.gM { color: #fca5a5 !important; }
     html[data-theme="dark"] .gNum { color: #e2e8f0; }
     html[data-theme="dark"] .gChev { color: #94a3b8; }
 
@@ -5699,7 +5704,7 @@
           : `<span data-foto="${esc(a.id)}" class="w-[38px] h-[38px] rounded-full overflow-hidden flex-shrink-0 ring-1 ring-emerald-400 active:opacity-70" title="Ver foto de ingreso"><img src="${esc(a.foto_url)}" alt="Foto de ingreso" class="w-full h-full object-cover" loading="lazy" decoding="async"></span>`)
         : `<span class="w-[38px] h-[38px] rounded-full overflow-hidden flex-shrink-0 ring-1 ring-black/5" aria-hidden="true">${avatarSVG(avSexo, a.rut)}</span>`}
       <span class="flex-1 min-w-0">
-        <span class="gName block text-[13px] truncate flex items-center">${esc(nomLista)}${bioM}${dup ? ' <span class="text-red-600 ml-1" title="Duplicado">⚠</span>' : ''}${sup}${spd}${inf}${dobleT}${pend}</span>
+        <span class="gName${tieneInf ? "" : (esMujer ? " gM" : (esHombre ? " gH" : ""))} block text-[13px] truncate flex items-center">${esc(nomLista)}${bioM}${dup ? ' <span class="text-red-600 ml-1" title="Duplicado">⚠</span>' : ''}${sup}${spd}${inf}${dobleT}${pend}</span>
         <span class="block text-[11px] text-slate-500 truncate">${segunda}</span>
         ${puestoNom ? `<span data-goto-puesto="${esc(a.puesto_id)}" role="button" class="inline-block text-[11px] font-semibold text-indigo-600 truncate max-w-full cursor-pointer">📍 ${esc(puestoNom)}</span>` : ""}
       </span>
