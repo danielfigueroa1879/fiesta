@@ -1286,6 +1286,14 @@
       backdrop-filter: blur(5px);
     }
 
+    /* Vista empresa: una pestaña por turno (los colores vienen de colorTurno). */
+    .turnoTab { border-radius: .7rem; padding: .4rem .8rem; font-size: 14px; line-height: 1.25; text-align: left; border: 2px solid transparent; }
+    @media (max-width: 767px) { .turnoTab { flex: 1 1 0; min-width: 8.5rem; padding: .4rem .6rem; } }
+    .turnoTab small { display: block; font-size: 11px; }
+    .turnoTabN { font-size: 12px; font-weight: 700; padding: 0 .4rem; border-radius: 999px; background: rgba(255, 255, 255, .28); border: 1px solid currentColor; }
+    .turnoTab[aria-selected="true"] { border-color: currentColor; box-shadow: 0 0 0 3px #334155; }
+    html[data-theme="dark"] .turnoTab[aria-selected="true"] { box-shadow: 0 0 0 3px #e2e8f0; }
+
     #modalBox { overscroll-behavior: contain; }
     /* Con una ventana abierta, los botones flotantes no se ponen encima de ella. */
     #modal[style*="display: flex"] ~ #lupaConsultaBtn,
@@ -1548,6 +1556,9 @@
     // Turnos de 12 h: "Día" o "Noche" según la HORA REAL de inicio del turno (no según su orden).
     // Así un evento configurado con inicio 20:00 igual llama "Día" al turno de 08:00 a 20:00.
     function nombreDiaNoche(inicio) { const h = inicio.getHours(); return h >= 6 && h < 18 ? "Día" : "Noche"; }
+
+    // Colores del turno en la vista empresa: Noche azul con letras blancas; Día verde claro con letras verde oscuro.
+    function colorTurno(tn) { return tn.nombre === "Noche" ? "background:#1d4ed8;color:#ffffff" : (tn.nombre === "Día" ? "background:#dcfce7;color:#14532d" : "background:#e0e7ff;color:#3730a3"); }
 
     function calcularTurno(iso, ev) {
       if (!iso) return null;
@@ -5696,7 +5707,7 @@
         <td data-label="${fechaLabel}" class="pr-2">${esc(fechaFmt(g.fecha_ultimo_examen))}</td>
         <td data-label="Vigencia" class="pr-2">${badgeVigenciaCelda(v, ev, a, g)}</td>
         <td data-label="SIGES" class="pr-2 text-xs font-semibold ${esSup ? 'text-slate-400' : (v.siges === 'OK' ? 'text-green-700' : v.siges ? 'text-amber-700' : 'text-slate-400')}">${esSup ? "—" : esc(v.siges || "—")}</td>
-        <td data-label="Turno" class="pr-2">${tn ? `<span class="badge b-gris" style="background:#e0e7ff;color:#3730a3" title="${esc(tn.rango)}">${esc(tn.etiqueta)}</span>` : "—"}</td>
+        <td data-label="Turno" class="pr-2">${tn ? `<span class="badge b-gris" style="${colorTurno(tn)}" title="${esc(tn.rango)}">${esc(tn.etiqueta)}</span>` : "—"}</td>
         <td data-label="Ingreso" class="pr-2 text-slate-500">${horaFmt(a.hora_ingreso)}</td>
       </tr>`;
     }
@@ -9161,6 +9172,7 @@
       let ev = null; try { ev = await Data.getEventoBySlug(slug); } catch (e) { }
       if (!ev) { app.innerHTML = `<div class="min-h-screen flex items-center justify-center p-6"><div class="card p-6 text-center"><div class="text-4xl mb-2">🚫</div><h1 class="font-bold text-slate-800">Evento no encontrado</h1></div></div>`; return; }
       EV_EMPRESA = ev;
+      EMPRESA_STATE._turnoVivo = null;   // al abrir, siempre el turno en curso
       // Link "solo vista" (?ver=...): se valida la firma y el vencimiento de 12 h.
       const ver = new URLSearchParams(location.search).get("ver");
       SOLO_VISTA = !!(opts && opts.soloVista);
@@ -9196,23 +9208,35 @@
         const turnoFinalizadoE = a => { const tn = calcularTurno(a.hora_ingreso, ev); return !!(tn && Date.now() > tn.fin.getTime() + GRACIA_TURNO_MS); };
         const chipFinalizadoE = t => Date.now() > (t.fin.getTime ? t.fin.getTime() : new Date(t.fin).getTime()) + GRACIA_TURNO_MS;
         const activoE = a => !(usaT && turnoFinalizadoE(a));
-        // CADA TURNO POR SEPARADO: cuando conviven dos (el que terminó hace menos de 2 h y el que
-        // empezó, o los que llegan temprano al siguiente), arriba va el turno en curso con sus totales
-        // y los demás en su propio bloque. Sin turnos hay un solo listado.
-        const gruposE = usaT ? Object.values(asist.filter(activoE).reduce((m, a) => {
-          const tn = calcularTurno(a.hora_ingreso, ev), k = tn ? tn.clave : 0;
-          (m[k] = m[k] || { tn, recs: [] }).recs.push(a); return m;
-        }, {})).sort((x, y) => (y.tn ? y.tn.clave : 0) - (x.tn ? x.tn.clave : 0)) : [];
+        // CADA TURNO EN SU PESTAÑA. Al abrir se ve siempre el turno EN CURSO (aunque aún no tenga
+        // ingresos); el anterior queda en otra pestaña mientras dure el actual, y también los que
+        // llegan temprano al siguiente. Sin turnos hay un solo listado, sin pestañas.
+        const turnoVivo = usaT ? (() => {
+          const t = calcularTurno(new Date().toISOString(), ev);   // hasta 2 h antes ya devuelve el turno siguiente
+          return t.inicio.getTime() <= Date.now() ? t : calcularTurno(new Date(2 * t.inicio.getTime() - t.fin.getTime()).toISOString(), ev);
+        })() : null;
+        const gruposE = [];
+        if (usaT) {
+          const largo = turnoVivo.fin - turnoVivo.inicio, m = { [turnoVivo.clave]: { tn: turnoVivo, recs: [] } };
+          asist.forEach(a => {
+            const tn = calcularTurno(a.hora_ingreso, ev); if (!tn) return;
+            if (!m[tn.clave] && tn.clave < turnoVivo.clave - largo && !activoE(a)) return;   // más antiguos: solo en el Historial
+            (m[tn.clave] = m[tn.clave] || { tn, recs: [] }).recs.push(a);
+          });
+          const vivo = m[turnoVivo.clave];
+          gruposE.push(vivo, ...Object.values(m).filter(g => g !== vivo).sort((x, y) => y.tn.clave - x.tn.clave));
+          // Si cambió el turno en curso con la pantalla abierta, se vuelve a mostrar el que está en curso.
+          if (EMPRESA_STATE._turnoVivo !== turnoVivo.clave) { EMPRESA_STATE._turnoVivo = turnoVivo.clave; EMPRESA_STATE._turnoVer = turnoVivo.clave; }
+        }
         const estadoTurnoE = tn => Date.now() < tn.inicio.getTime() ? "Por comenzar" : (Date.now() < tn.fin.getTime() ? "En curso" : "Terminado");
-        const turnoE = gruposE.find(g => g.tn && estadoTurnoE(g.tn) === "En curso") || gruposE[0] || null;
-        const otrosTurnos = gruposE.filter(g => g !== turnoE);
-        const asistActiva = usaT ? (turnoE ? turnoE.recs : []) : asist;   // turno mostrado arriba (y sus descargas)
+        const turnoE = gruposE.find(g => g.tn.clave === EMPRESA_STATE._turnoVer) || gruposE[0] || null;
+        const asistActiva = usaT ? (turnoE ? turnoE.recs : []) : asist;   // turno de la pestaña abierta (y sus descargas)
         const filasG = asistActiva.filter(a => !a.es_supervisor);
         const filasS = asistActiva.filter(a => a.es_supervisor);
-        const tituloTurnoE = tn => {
-          const e = estadoTurnoE(tn), c = e === "En curso" ? "background:#dcfce7;color:#166534" : (e === "Terminado" ? "background:#e2e8f0;color:#475569" : "background:#fef9c3;color:#854d0e");
-          return `<b class="text-indigo-700">${esc(tn.etiqueta)}</b> <span class="text-slate-500 font-normal text-xs">${esc(tn.fecha)} · ${esc(tn.rango)}</span> <span class="text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap" style="${c}">${e}</span>`;
-        };
+        const pestanasE = !usaT ? "" : `<div class="flex gap-2 flex-wrap mt-2" role="tablist" aria-label="Turnos">${gruposE.map(g => {
+          const sel = g === turnoE, n = g.recs.filter(a => !a.es_supervisor).length;
+          return `<button type="button" role="tab" aria-selected="${sel}" data-turno-tab="${g.tn.clave}" class="turnoTab" style="${colorTurno(g.tn)}"><b>${esc(g.tn.etiqueta)}</b> <span class="turnoTabN">${n}</span><small>${estadoTurnoE(g.tn)} · ${esc(g.tn.fecha)} · ${esc(g.tn.rango)}</small></button>`;
+        }).join("")}</div>`;
         // Listado de un turno: tarjetas en celular y tabla en PC (solo lectura).
         const listaE = (filas, sup, vacio) => `
         <div class="md:hidden gCardWrap">
@@ -9224,20 +9248,6 @@
             <tbody>${filas.length ? filas.map((a, i) => filaEmpresa(a, i, ev)).join("") : `<tr><td colspan="11" class="text-center text-slate-400 py-6">${vacio}</td></tr>`}</tbody>
           </table>
         </div>`;
-        const bloqueTurnoE = (g, i) => {
-          const gs = g.recs.filter(a => !a.es_supervisor), ss = g.recs.filter(a => a.es_supervisor);
-          return `<div class="card mt-5" data-bloque-turno>
-        <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
-          <span class="text-sm">${g.tn ? tituloTurnoE(g.tn) : "Sin turno"} <span class="text-slate-500 text-xs whitespace-nowrap">· ${gs.length} guardia${gs.length === 1 ? "" : "s"}</span></span>
-          <span class="flex items-center gap-2">
-            <button data-otro-xls="${i}" class="text-xs font-bold px-2.5 py-1 border border-green-200 rounded-lg text-green-700 bg-green-50 hover:bg-green-100 whitespace-nowrap" title="Descargar este turno en Excel">📊 Excel</button>
-            <button data-otro-pdf="${i}" class="text-xs font-bold px-2.5 py-1 border border-red-200 rounded-lg text-red-600 bg-red-50 hover:bg-red-100 whitespace-nowrap" title="Descargar este turno en PDF">📄 PDF</button>
-          </span>
-        </div>
-        ${gs.length ? listaE(gs, false, "") : ""}
-        ${ss.length ? `<div class="px-3 pt-2 text-sm font-semibold text-sky-800">🤵 Supervisores (${ss.length})</div>${listaE(ss, true, "")}` : ""}
-      </div>`;
-        };
         const nSupE = filasS.length;
         const pct = total ? Math.min(100, Math.round(filasG.length / total * 100)) : 0;
         const cont = (estado) => filasG.filter(a => calcularVigencia(a.guardia?.fecha_ultimo_examen).estado === estado).length;
@@ -9328,15 +9338,16 @@
               ${themeBtnHTML("themeBtnEmp")}
             </span>
           </div>
+          ${pestanasE}
           <div class="flex items-center justify-between gap-2 flex-wrap mt-2">
-            <span class="text-xs font-normal">${turnoE && turnoE.tn ? `<span class="text-sm">${tituloTurnoE(turnoE.tn)}</span>` : eventoInfoHTML(ev)}</span>
+            <span class="text-xs font-normal">${eventoInfoHTML(ev)}</span>
             <span class="flex items-center gap-2">
-              <button id="empXls" class="text-xs font-bold px-2.5 py-1 border border-green-200 rounded-lg text-green-700 bg-green-50 hover:bg-green-100 whitespace-nowrap" title="Descargar el listado del turno vigente en Excel">📊 Excel</button>
-              <button id="empPdf" class="text-xs font-bold px-2.5 py-1 border border-red-200 rounded-lg text-red-600 bg-red-50 hover:bg-red-100 whitespace-nowrap" title="Descargar el listado del turno vigente en PDF">📄 PDF</button>
+              <button id="empXls" class="text-xs font-bold px-2.5 py-1 border border-green-200 rounded-lg text-green-700 bg-green-50 hover:bg-green-100 whitespace-nowrap" title="Descargar el listado de este turno en Excel">📊 Excel</button>
+              <button id="empPdf" class="text-xs font-bold px-2.5 py-1 border border-red-200 rounded-lg text-red-600 bg-red-50 hover:bg-red-100 whitespace-nowrap" title="Descargar el listado de este turno en PDF">📄 PDF</button>
             </span>
           </div>
         </div>
-        ${listaE(filasG, false, nTurnosHist ? "No hay guardias en el turno vigente. Revisa 📁 Historial (dentro del QR)." : "Aún no hay guardias registrados.")}
+        ${listaE(filasG, false, turnoE && gruposE.length + nTurnosHist > 1 ? "No hay guardias en este turno." : "Aún no hay guardias registrados.")}
       </div>
 
       <div class="card mt-2">
@@ -9346,7 +9357,6 @@
         </div>
         ${listaE(filasS, true, "Aún no hay supervisores registrados.")}
       </div>
-      ${otrosTurnos.map(bloqueTurnoE).join("")}
       <p class="text-center text-xs text-slate-400 mt-4 flex items-center justify-center gap-2"><img src="images/logo-original.webp" class="w-5 h-5 opacity-60" alt="">Vista de solo lectura</p>
     </div>`;
         // Paneles plegables con auto-repliegue a los 7 s (igual que el "Resumen" del admin).
@@ -9378,12 +9388,10 @@
         app.querySelectorAll("[data-goto-puesto]").forEach(x => x.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); abrirDistribucion(ev, { focusPuestoId: x.dataset.gotoPuesto }); }));
         // Descargar el listado del TURNO VIGENTE (guardias + supervisores activos) en Excel o PDF.
         // Los turnos anteriores se descargan desde la carpeta 📁 Historial.
-        if ($("#empXls")) $("#empXls").addEventListener("click", () => descargarExcel(ev, asistActiva));
-        if ($("#empPdf")) $("#empPdf").addEventListener("click", () => descargarPDF(ev, asistActiva));
-        app.querySelectorAll("[data-otro-xls],[data-otro-pdf]").forEach(b => b.addEventListener("click", () => {
-          const pdf = "otroPdf" in b.dataset, g = otrosTurnos[pdf ? b.dataset.otroPdf : b.dataset.otroXls];
-          (pdf ? descargarPDF : descargarExcel)(g.tn ? turnoEvPseudo(ev, g) : ev, g.recs);
-        }));
+        const evDescarga = turnoE && turnoE !== gruposE[0] ? turnoEvPseudo(ev, turnoE) : ev;   // otra pestaña: el archivo lleva el nombre del turno
+        if ($("#empXls")) $("#empXls").addEventListener("click", () => descargarExcel(evDescarga, asistActiva));
+        if ($("#empPdf")) $("#empPdf").addEventListener("click", () => descargarPDF(evDescarga, asistActiva));
+        app.querySelectorAll("[data-turno-tab]").forEach(b => b.addEventListener("click", () => { EMPRESA_STATE._turnoVer = +b.dataset.turnoTab; paint(); }));
         bindThemeToggle($("#themeBtnEmp")); // botón día/noche junto a los chips H/M (vista empresa)
         // Carpeta Historial (dentro del QR): abre los turnos anteriores para ver/descargar.
         if ($("#empHist")) $("#empHist").addEventListener("click", () => modalHistorialTurnos(ev));
