@@ -1286,6 +1286,29 @@
       backdrop-filter: blur(5px);
     }
 
+    /* Admin y empresa: una pestaña por turno (los colores vienen de colorTurno). */
+    /* Mismo porte y estilo que los recuadros de totales (#empTotales): número grande y nombre, todas del mismo ancho. */
+    .turnoFila { container-type: inline-size; }
+    .turnoTab { width: max(7rem, calc((min(62rem, 100cqw - 26rem) - 2.5rem) / 6)); border-radius: .5rem; height: 31px; padding: 0 .4rem; font-size: .74rem; line-height: 31px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .turnoTab b { font-size: 1rem; font-weight: 800; margin-right: .35rem; }
+    .turnoTab[aria-selected="true"] { box-shadow: 0 0 0 3px #dc2626; }   /* pestaña abierta: contorno rojo */
+    @media (min-width: 1280px) and (max-width: 1439px) {
+      .turnoTab { height: 30px; line-height: 30px; font-size: .68rem; padding: 0 .25rem; }
+      .turnoTab b { font-size: .9rem; margin-right: .2rem; }
+    }
+    /* Admin: totales más anchos, a todo el recuadro en pantallas medianas. */
+    @media (min-width: 768px) and (max-width: 1599px) { .admTurnos .turnoTab { width: calc((100cqw - 5 * .375rem) / 6); } }
+    /* Celular: solo "6 Noche" / "3 Día" en una línea, a la misma altura que Excel y PDF. */
+    @media (max-width: 767px) {
+      .turnoTab { width: 3.8rem; padding: 0 .2rem; height: 20px; font-size: 11px; line-height: 20px; border-radius: .4rem; overflow: visible; }
+      .turnoTab b { font-size: 12.5px; margin-right: .2rem; }
+      .turnoTab[aria-selected="true"] { box-shadow: 0 0 0 2px #dc2626; }
+      #empXls, #empPdf { padding: 0 .4rem; height: 20px; font-size: 10.5px; line-height: 1; border-radius: .4rem; }
+      /* Se ven bajos, pero el área que responde al dedo es más alta. */
+      .turnoTab, #empXls, #empPdf { position: relative; }
+      .turnoTab::after, #empXls::after, #empPdf::after { content: ""; position: absolute; inset: -8px -2px; }
+    }
+
     #modalBox { overscroll-behavior: contain; }
     /* Con una ventana abierta, los botones flotantes no se ponen encima de ella. */
     #modal[style*="display: flex"] ~ #lupaConsultaBtn,
@@ -1489,14 +1512,13 @@
          según la hora de ingreso.
        ========================================================================= */
     // FOTOS DE INGRESO: se archivan FOTO_RETENCION_DIAS días (también las de partidos archivados).
-    // El administrador las recibe todas. La vista EMPRESA las ve solo hasta FOTO_EMPRESA_MS (4 h)
-    // después de que empieza el turno (sin turnos: desde el ingreso) y SOLO en miniatura (sin ampliar ni descargar); en el historial no se le entregan.
+    // El administrador las recibe todas. La vista EMPRESA las ve en todo momento (hasta que se
+    // borran al terminar el evento), SOLO en miniatura: sin ampliar ni descargar. En partidos archivados no se le entregan.
     // La distribución pública nunca recibe fotos.
     const FOTO_RETENCION_DIAS = 30;
-    const FOTO_EMPRESA_MS = 4 * 3600 * 1000;
     let VER_FOTOS = false;              // true solo dentro del panel del administrador (renderAdmin)
     let VER_FOTOS_EMPRESA = false;      // true solo en la vista empresa (renderEmpresa)
-    let EV_EMPRESA = null;              // evento de la vista empresa abierta (para pedir sus miniaturas y su plazo)
+    let EV_EMPRESA = null;              // evento de la vista empresa abierta (para pedir sus miniaturas)
     // HISTORIAL DE PARTIDOS: la tabla partidos_historial_asist no tiene columnas para "supervisor"
     // ni "SPD", así que se guardan como marca en su columna de texto 'vigencia' (que la app no usa
     // para nada más: la vigencia se recalcula siempre con la fecha de examen).
@@ -1522,12 +1544,8 @@
       return { ...r, es_supervisor: m === "GUARDIA" ? false : (!!(r && r.es_supervisor) || m === "SUPERVISOR"), spd: !!(r && r.spd) || m === "SPD" || m === "SPD_OK", spd_verificado: !!(r && r.spd_verificado) || m === "SPD_OK" };
     }
     // ¿Quien mira recibe las fotos de ingreso? (admin y empresa: sí; vista pública: no)
-    // Hasta cuándo (ms) la ve la empresa: 4 h desde el inicio del turno; sin turnos, desde el ingreso.
-    // La función "fotos" aplica el mismo plazo en el servidor (limiteEmpresa).
-    function limiteFotoEmpresa(a) { const tn = calcularTurno(a.hora_ingreso, EV_EMPRESA); return (tn ? tn.inicio : new Date(a.hora_ingreso || 0)).getTime() + FOTO_EMPRESA_MS; }
-    function fotoEmpresaEnPlazo(a) { return !!a && !!EV_EMPRESA && Date.now() < limiteFotoEmpresa(a); }
-    // ¿Quien mira recibe la foto de esta asistencia? (admin: siempre; empresa: 4 h; público: no)
-    function fotoVisible(a) { return VER_FOTOS || (VER_FOTOS_EMPRESA && fotoEmpresaEnPlazo(a)); }
+    // ¿Quien mira recibe la foto de esta asistencia? (admin y empresa: siempre; público: no)
+    function fotoVisible() { return VER_FOTOS || VER_FOTOS_EMPRESA; }
     const TURNO_HORAS_DEFAULT = 12;      // turno de 12 horas (día/noche)
     const TURNO_INICIO_DEFAULT = "08:00"; // inicio del primer turno
     // Margen tras el fin de un turno antes de considerarlo FINALIZADO (historial/archivo).
@@ -1553,6 +1571,32 @@
     // Turnos de 12 h: "Día" o "Noche" según la HORA REAL de inicio del turno (no según su orden).
     // Así un evento configurado con inicio 20:00 igual llama "Día" al turno de 08:00 a 20:00.
     function nombreDiaNoche(inicio) { const h = inicio.getHours(); return h >= 6 && h < 18 ? "Día" : "Noche"; }
+
+    // Colores del turno: los mismos de los totales: Noche como "SPD" (azul, letras blancas) y Día como "Prórroga" (amarillo, letras café).
+    function colorTurno(tn) { return tn.nombre === "Noche" ? "background:#1b3a8f;color:#ffffff" : (tn.nombre === "Día" ? "background:#fef9c3;color:#854d0e" : "background:#e0e7ff;color:#3730a3"); }
+
+    function estadoTurno(tn) { return Date.now() < tn.inicio.getTime() ? "Por comenzar" : (Date.now() < tn.fin.getTime() ? "En curso" : "Terminado"); }
+    // CADA TURNO EN SU PESTAÑA (admin y empresa). Devuelve [{ tn, recs }] con el turno EN CURSO siempre
+    // primero (aunque aún no tenga ingresos); luego el anterior, que sigue disponible mientras dure el
+    // actual, y los que llegan temprano al siguiente. Los más antiguos están solo en el Historial.
+    function gruposPorTurno(asist, ev) {
+      if (!eventoUsaTurnos(ev)) return [];
+      let vivo = calcularTurno(new Date().toISOString(), ev);   // hasta 2 h antes ya devuelve el turno siguiente
+      if (vivo.inicio.getTime() > Date.now()) vivo = calcularTurno(new Date(2 * vivo.inicio.getTime() - vivo.fin.getTime()).toISOString(), ev);
+      const m = { [vivo.clave]: { tn: vivo, recs: [] } };
+      asist.forEach(a => {
+        const tn = calcularTurno(a.hora_ingreso, ev); if (!tn) return;
+        if (!m[tn.clave] && tn.clave < vivo.clave - (vivo.fin - vivo.inicio) && Date.now() > tn.fin.getTime() + GRACIA_TURNO_MS) return;
+        (m[tn.clave] = m[tn.clave] || { tn, recs: [] }).recs.push(a);
+      });
+      return [m[vivo.clave], ...Object.values(m).filter(g => g.tn !== vivo).sort((x, y) => y.tn.clave - x.tn.clave)];
+    }
+    // Botones de turno. "sel" = grupo abierto (null = "Todos", solo admin).
+    function pestanasTurnoHTML(grupos, sel, conTodos) {
+      const n = g => g.recs.filter(a => !a.es_supervisor).length;
+      const boton = (clave, abierto, estilo, titulo, num, nombre) => `<button type="button" role="tab" aria-selected="${abierto}" data-turno-tab="${clave}" title="${esc(titulo)}" class="turnoTab" style="${estilo}"><b>${num}</b>${esc(nombre)}</button>`;
+      return `<div class="flex gap-2 flex-wrap items-center" role="tablist" aria-label="Turnos">${grupos.map(g => boton(g.tn.clave, g === sel, colorTurno(g.tn), g.tn.etiquetaLarga, n(g), g.tn.perDay === 2 ? g.tn.nombre : g.tn.etiqueta)).join("")}${conTodos ? boton("all", !sel, "background:#e2e8f0;color:#334155", "Todos los turnos de esta lista", grupos.reduce((t, g) => t + n(g), 0), "Todos") : ""}${sel ? `<span class="hidden md:inline text-xs text-slate-500 ml-1">${estadoTurno(sel.tn)} · ${esc(sel.tn.fecha)} · ${esc(sel.tn.rango)}</span>` : ""}</div>`;
+    }
 
     function calcularTurno(iso, ev) {
       if (!iso) return null;
@@ -2232,7 +2276,7 @@
       }
       const api = {
         onChange(f) { listeners.push(f); conectarRT(); return () => { listeners = listeners.filter(x => x !== f) }; },
-        // Olvida la memoria corta (p. ej. cuando vence la foto de 4 h de la vista empresa).
+        // Olvida la memoria corta (p. ej. cuando termina un turno en la vista empresa).
         refrescar() { invalidar(TODO); },
         // Verifica la clave EN EL SERVIDOR (función RPC). La contraseña real vive en Supabase, no en este código.
         async verificarClave(nombre, clave) { const { data, error } = await sb.rpc("verificar_clave", { p_nombre: nombre, p_clave: clave }); if (error) throw error; return data === true; },
@@ -2262,7 +2306,7 @@
           // Para VER/DESCARGAR una foto ampliada, el admin pide un enlace NUEVO al hacer clic
           // (ver signFoto + verFotoIngresoModal), de modo que la descarga nunca falla por caducidad.
           // Fuera del panel admin la foto no se entrega (ni se firma su enlace), salvo a la
-          // empresa hasta 4 h después de iniciado el turno (solo miniatura).
+          // empresa (solo miniatura).
           // foto_path = lo que dice la BASE (sirve para archivar aunque falle el enlace para verla).
           as.forEach(a => { a.foto_path = a.foto_url || null; if (esR2(a.foto_url)) fotosR2.add(a.id); if (!fotoVisible(a)) a.foto_url = null; });
           await ponerFotos(as, a => a.foto_url ? rutaFotoAsis(evId, a.id) : null, "foto_url");
@@ -3378,7 +3422,7 @@
 
         <button id="g_submit" class="btn btn-p w-full text-base" disabled>Ingrese su RUT</button>
         ${fotoRequerida ? `<div class="mt-3 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-          <p class="text-[11px] text-slate-500 leading-snug" style="text-align:justify">🔒 <b>Aviso de datos (Ley N° 19.628, vigente; y Ley N° 21.719 desde el 01-12-2026):</b> al presionar el botón aceptas que tu <b>fotografía</b> se capture y conserve <b>únicamente</b> para el control e identificación de ingreso a este evento. La empresa a cargo del evento podrá ver una versión pequeña de tu fotografía solo durante las primeras 4 horas del turno (o desde tu ingreso, si el evento no tiene turnos). La fotografía se <b>borra automáticamente al terminar el evento</b>. <span id="g_avisoBio">No se realiza reconocimiento facial.</span> Los datos se procesan de forma <b>cifrada</b>.</p>
+          <p class="text-[11px] text-slate-500 leading-snug" style="text-align:justify">🔒 <b>Aviso de datos (Ley N° 19.628, vigente; y Ley N° 21.719 desde el 01-12-2026):</b> al presionar el botón aceptas que tu <b>fotografía</b> se capture y conserve <b>únicamente</b> para el control e identificación de ingreso a este evento. La empresa a cargo del evento podrá ver una versión pequeña de tu fotografía mientras dure el evento. La fotografía se <b>borra automáticamente al terminar el evento</b>. <span id="g_avisoBio">No se realiza reconocimiento facial.</span> Los datos se procesan de forma <b>cifrada</b>.</p>
         </div>` : ""}
       </div>
 
@@ -3774,7 +3818,7 @@
     /* =========================================================================
        PANEL ADMIN
        ========================================================================= */
-    let ADMIN_STATE = { eventos: [], selected: null, search: "", turnoFiltro: "all", unsub: null, sidebarOpen: false, showStats: false, showQR: false, showResumen: true, verArchivo: false, fotoIngreso: false };
+    let ADMIN_STATE = { eventos: [], selected: null, search: "", turnoFiltro: null, unsub: null, sidebarOpen: false, showStats: false, showQR: false, showResumen: true, verArchivo: false, fotoIngreso: false };
 
     // Estado (caché) de la función "Foto de verificación al ingresar".
     let FOTO_INGRESO_ON = false;
@@ -3877,7 +3921,7 @@
       $("#verArchivo").addEventListener("click", () => {
         ADMIN_STATE.verArchivo = !ADMIN_STATE.verArchivo;
         ADMIN_STATE.selected = eventosVisibles()[0]?.id || null;
-        ADMIN_STATE.expandido = null; ADMIN_STATE.turnoFiltro = "all";
+        ADMIN_STATE.expandido = null; ADMIN_STATE.turnoFiltro = null;
         renderSidebarList(); renderMain();
       });
       $("#jplBtn").addEventListener("click", () => { if (window.innerWidth < 768 && window.cerrarDrawer) window.cerrarDrawer(); modalJuzgadoTurno(); });
@@ -3987,7 +4031,7 @@
         ADMIN_STATE.selected = b.dataset.id;
         ADMIN_STATE.expandido = null;   // seleccionar NO abre el resumen (eso es solo con el chevron)
         if (ADMIN_STATE._resumenTimer) clearTimeout(ADMIN_STATE._resumenTimer);
-        ADMIN_STATE.turnoFiltro = "all";
+        ADMIN_STATE.turnoFiltro = null;
         if (window.innerWidth < 768 && window.cerrarDrawer) window.cerrarDrawer();
         refreshAdmin();
       }));
@@ -4003,7 +4047,7 @@
           // Abrir el resumen de otro evento = seleccionarlo y cargarlo en el panel principal.
           ADMIN_STATE.selected = id;
           ADMIN_STATE.expandido = id;
-          ADMIN_STATE.turnoFiltro = "all";
+          ADMIN_STATE.turnoFiltro = null;
           programarCierreResumen();
           refreshAdmin();
         }
@@ -4151,7 +4195,7 @@
         $("#res_close").addEventListener("click", closeModal);
         $("#res_open").addEventListener("click", () => {
           closeModal();
-          ADMIN_STATE.selected = e.id; ADMIN_STATE.expandido = null; ADMIN_STATE.turnoFiltro = "all";
+          ADMIN_STATE.selected = e.id; ADMIN_STATE.expandido = null; ADMIN_STATE.turnoFiltro = null;
           if (window.innerWidth < 768 && window.cerrarDrawer) window.cerrarDrawer();
           refreshAdmin();
         });
@@ -4525,39 +4569,38 @@
       const turnosArr = Object.values(turnosMap).sort((x, y) => x.clave - y.clave);
 
       // Un turno se considera FINALIZADO (📁 historial) 2 h después de su hora de término (GRACIA_TURNO_MS).
-      // Los turnos finalizados NO se muestran en el listado ni en el resumen: pasan a la carpeta
-      // "📁 Historial de turnos". Así el listado y el resumen quedan actualizados al turno vigente.
-      const turnoFinalizado = a => { const tn = calcularTurno(a.hora_ingreso, ev); return !!(tn && Date.now() > tn.fin.getTime() + GRACIA_TURNO_MS); };
       const chipFinalizado = t => Date.now() > (t.fin.getTime ? t.fin.getTime() : new Date(t.fin).getTime()) + GRACIA_TURNO_MS;
-      const turnosActivos = turnosArr.filter(t => !chipFinalizado(t)); // turnos vigentes
-      const nTurnosHist = turnosArr.length - turnosActivos.length;      // turnos ya finalizados (en el Historial)
-      // Si el turno filtrado ya no existe o ya finalizó (pasó al historial), volver a "Todos".
-      if (ADMIN_STATE.turnoFiltro !== "all" && (!turnosMap[ADMIN_STATE.turnoFiltro] || chipFinalizado(turnosMap[ADMIN_STATE.turnoFiltro]))) ADMIN_STATE.turnoFiltro = "all";
+      const nTurnosHist = turnosArr.filter(chipFinalizado).length;      // turnos ya finalizados (en el Historial)
 
-      // Listado: el turno filtrado (si hay) o, en "Todos", solo los turnos vigentes (los finalizados
-      // están en el 📁 Historial). El resumen y las estadísticas se calculan sobre lo mostrado.
-      const filas = asistGuardias.filter(a => {
-        if (ADMIN_STATE.turnoFiltro !== "all") { const tn = calcularTurno(a.hora_ingreso, ev); return !!tn && String(tn.clave) === ADMIN_STATE.turnoFiltro; }
-        return !(usaT && turnoFinalizado(a));
-      });
-      const filasSup = asistSupervisores.filter(a => {
-        if (ADMIN_STATE.turnoFiltro !== "all") { const tn = calcularTurno(a.hora_ingreso, ev); return !!tn && String(tn.clave) === ADMIN_STATE.turnoFiltro; }
-        return !(usaT && turnoFinalizado(a));
-      });
-      const nActivos = usaT ? asistGuardias.filter(a => !turnoFinalizado(a)).length : asistGuardias.length;
-      const nSupActivos = usaT ? asistSupervisores.filter(a => !turnoFinalizado(a)).length : asistSupervisores.length;
+      // Una pestaña por turno, igual que la empresa (ver gruposPorTurno). turnoFiltro: null = turno en
+      // curso (así abre siempre), "all" = todos los de las pestañas, o la clave del turno elegido.
+      // Si cambia el turno en curso con la pantalla abierta, se pasa al nuevo. El resumen y las
+      // estadísticas se calculan sobre lo mostrado; los turnos más antiguos están en el 📁 Historial.
+      const gruposA = gruposPorTurno(asist, ev);
+      if (usaT && ADMIN_STATE._turnoVivo !== gruposA[0].tn.clave) {
+        ADMIN_STATE._turnoVivo = gruposA[0].tn.clave;
+        if (ADMIN_STATE.turnoFiltro !== "all") ADMIN_STATE.turnoFiltro = null;
+      }
+      const verTodos = gruposA.length > 1 && ADMIN_STATE.turnoFiltro === "all";
+      const turnoA = !usaT || verTodos ? null : (gruposA.find(g => String(g.tn.clave) === ADMIN_STATE.turnoFiltro) || gruposA[0]);
+      const enPantalla = usaT ? new Set((turnoA ? [turnoA] : gruposA).flatMap(g => g.recs)) : null;
+      const filas = asistGuardias.filter(a => !enPantalla || enPantalla.has(a));
+      const filasSup = asistSupervisores.filter(a => !enPantalla || enPantalla.has(a));
+      // Para avisar, al buscar, si el guardia está en otra pestaña (ver filtrarLista).
+      ADMIN_STATE._otrosTurnos = turnoA ? gruposA.filter(g => g !== turnoA) : [];
+      // Repintar justo cuando un turno empieza o termina.
+      clearTimeout(ADMIN_STATE._cambioTurno);
+      if (usaT) {
+        const prox = Math.min(...gruposA.flatMap(g => [g.tn.inicio.getTime(), g.tn.fin.getTime()]).filter(t => t > Date.now()));
+        if (isFinite(prox)) ADMIN_STATE._cambioTurno = setTimeout(() => { if (!pausaApp.saltar() && $("#main")) renderMain(); }, prox - Date.now() + 1000);
+      }
       const pct = total ? Math.min(100, Math.round(filas.length / total * 100)) : 0;
       // Lo mostrado en pantalla (turno vigente / filtrado). Las descargas del listado usan esto,
       // para que coincidan con lo que se ve. Los turnos pasados se descargan desde 📁 Historial.
       const asistMostrada = [...filas, ...filasSup];
 
-      // Barra de turnos: solo aparece cuando hay 2+ turnos vigentes a la vez (traslape), para poder
-      // filtrar entre ellos. Con un único turno vigente no se muestra (como en la vista empresa).
-      const turnosBar = (usaT && turnosActivos.length > 1) ? `
-      <div class="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-        <button data-turno="all" class="turnoChip btn ${ADMIN_STATE.turnoFiltro === "all" ? "btn-p" : "btn-ghost"} text-xs whitespace-nowrap">Todos (${nActivos})</button>
-        ${turnosActivos.map(t => `<button data-turno="${t.clave}" title="Turno vigente" class="turnoChip btn ${ADMIN_STATE.turnoFiltro === String(t.clave) ? "btn-p" : "btn-ghost"} text-xs whitespace-nowrap">${esc(t.fecha)} · ${esc(t.etiqueta)} · ${esc(t.rango)} (${t.count})</button>`).join("")}
-      </div>` : "";
+      const evDescarga = turnoA && turnoA !== gruposA[0] ? turnoEvPseudo(ev, turnoA) : ev;   // otra pestaña: el archivo lleva el nombre del turno
+      const turnosBar = usaT ? pestanasTurnoHTML(gruposA, turnoA, gruposA.length > 1) : "";
 
       // Estadísticas y resumen: sobre lo MOSTRADO (turno vigente / filtrado), no sobre el histórico.
       const nV = filas.filter(a => calcularVigencia(a.guardia?.fecha_ultimo_examen).estado === "VIGENTE").length;
@@ -4595,8 +4638,8 @@
           const d = dotacionEv(ev), sep = `<span class="text-slate-300">·</span>`;
           const partes = [];
           if (ev.resol_numero || ev.resol_fecha) partes.push(`<span class="whitespace-nowrap">📄 Resol.<span class="hidden sm:inline"> DD.FF.</span> ${esc(ev.resol_numero || "—")}${ev.resol_fecha ? " · " + esc(fechaFmt(ev.resol_fecha)) : ""}</span>`);
-          partes.push(`<span class="whitespace-nowrap" title="Guardias registrados / esperados por turno"><span class="sm:hidden">GG.SS.</span><span class="hidden sm:inline">Guardias</span> ${guardiaIcon()} <b class="text-slate-700">${nActivos}/${total || "—"}</b></span>`);
-          partes.push(`<span class="whitespace-nowrap" title="Supervisores registrados / esperados por turno"><span class="sm:hidden">SUP.</span><span class="hidden sm:inline">Supervisores</span> 🤵 <b class="text-slate-700">${nSupActivos}/${d.supervisores || "—"}</b></span>`);
+          partes.push(`<span class="whitespace-nowrap" title="Guardias registrados / esperados por turno"><span class="sm:hidden">GG.SS.</span><span class="hidden sm:inline">Guardias</span> ${guardiaIcon()} <b class="text-slate-700">${filas.length}/${total || "—"}</b></span>`);
+          partes.push(`<span class="whitespace-nowrap" title="Supervisores registrados / esperados por turno"><span class="sm:hidden">SUP.</span><span class="hidden sm:inline">Supervisores</span> 🤵 <b class="text-slate-700">${filasSup.length}/${d.supervisores || "—"}</b></span>`);
           d.otros.forEach(o => partes.push(`<span class="whitespace-nowrap" title="${esc(o.cargo)} por turno">⭐ <b class="text-slate-700">${esc(o.cantidad || 1)}</b> ${esc(o.cargo)}</span>`));
           return `<div class="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">${partes.join(sep)}</div>`;
         })()}
@@ -4701,8 +4744,6 @@
             ${lockBtnHTML("lockMovilBtn", "flex")}
             <button id="compartirMovil" class="btn btn-ghost h-8 sm:h-9 !py-0 !px-2 flex items-center justify-center" title="Compartir (PDF o Excel)" aria-label="Compartir"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 16V3"/><path d="M8 7l4-4 4 4"/></svg></button>
           </div>
-          <!-- En celular el turno filtrado va en su propia línea: junto a los botones ensanchaba toda la página. -->
-          ${ADMIN_STATE.turnoFiltro !== "all" && turnosMap[ADMIN_STATE.turnoFiltro] ? `<span class="text-indigo-600 font-normal text-xs ml-0.5 basis-full sm:basis-auto min-w-0">${esc(turnosMap[ADMIN_STATE.turnoFiltro].etiquetaLarga)}</span>` : ""}
         </div>
         <!-- PC/tablet: totales del turno dentro del recuadro (reemplazan el recuadro "Resumen de acreditaciones") -->
         <div id="admTotales" class="hidden md:flex items-center gap-1.5">
@@ -4715,11 +4756,12 @@
           <button id="verificarTodosBtn" class="btn h-9 text-sm px-3 sm:px-3.5 font-extrabold text-white rounded-xl shadow-sm whitespace-nowrap flex-shrink-0 hidden md:flex items-center justify-center gap-1 transition-all" style="background:#0f5323;" title="Verificar todos los guardias uno por uno (asistido con Zosepcar)">✅ Verificar<span class="md:hidden"> todos</span></button>
         </div>
       </div>
-      ${turnosBar ? `<div class="px-3 pt-3">${turnosBar}</div>` : ""}
+      ${turnosBar ? `<div class="turnoFila admTurnos px-3 pt-2 pb-1">${turnosBar}</div>` : ""}
+      <div id="avisoOtroTurno" class="px-3 pt-2 text-xs text-slate-600" hidden></div>
 
       <!-- Móvil: listado compacto con detalle en ventana -->
       <div class="md:hidden gCardWrap">
-        ${filas.length ? filas.map((a, i) => filaMovil(a, i, ev, rutCount, nomCount)).join("") : `<div class="text-center text-slate-400 py-6 text-sm">${nTurnosHist ? "No hay guardias en el turno vigente. Revisa 📁 Historial de turnos." : (asist.length ? "No hay guardias en este turno." : "Aún no hay guardias registrados en este evento.")}</div>`}
+        ${filas.length ? filas.map((a, i) => filaMovil(a, i, ev, rutCount, nomCount)).join("") : `<div class="text-center text-slate-400 py-6 text-sm">${(asist.length ? "No hay guardias en este turno." : "Aún no hay guardias registrados en este evento.")}</div>`}
       </div>
 
       <!-- Escritorio: tabla completa -->
@@ -4729,7 +4771,7 @@
             <tr class="text-white" style="background:#0f5323"><th class="py-2 px-2 rounded-tl-lg">#</th><th class="px-2">RUT</th>${FOTO_INGRESO_ON ? '<th class="px-2 text-center">Img</th>' : ""}<th class="px-2">Nombre completo</th><th class="px-3 text-center" style="width:14rem;white-space:nowrap">Distribución</th><th class="px-2">Teléfono</th><th class="px-2">Examen</th><th class="px-2 text-center">Vigencia</th><th class="px-2">SIGES</th>${usaT ? '<th class="px-2">Turno</th>' : ""}<th class="px-2">Ingreso</th><th class="rounded-tr-lg"></th></tr>
           </thead>
           <tbody>
-            ${filas.length ? filas.map((a, i) => fila(a, i, ev, rutCount, nomCount, usaT)).join("") : `<tr><td colspan="${(usaT ? 11 : 10) + (FOTO_INGRESO_ON ? 1 : 0)}" class="text-center text-slate-400 py-6">${nTurnosHist ? "No hay guardias en el turno vigente. Revisa 📁 Historial de turnos." : (asistGuardias.length ? "No hay guardias en este turno." : "Aún no hay guardias registrados en este evento.")}</td></tr>`}
+            ${filas.length ? filas.map((a, i) => fila(a, i, ev, rutCount, nomCount, usaT)).join("") : `<tr><td colspan="${(usaT ? 11 : 10) + (FOTO_INGRESO_ON ? 1 : 0)}" class="text-center text-slate-400 py-6">${(asistGuardias.length ? "No hay guardias en este turno." : "Aún no hay guardias registrados en este evento.")}</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -4738,7 +4780,7 @@
     <div class="card mt-4">
       <div class="px-3 py-2 border-b border-slate-100 font-semibold text-slate-700 flex items-center gap-2">
         <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 flex-shrink-0">🤵 SUPERVISOR</span>
-        <span>Supervisores registrados${ADMIN_STATE.turnoFiltro !== "all" && turnosMap[ADMIN_STATE.turnoFiltro] ? ` · <span class="text-indigo-600">${esc(turnosMap[ADMIN_STATE.turnoFiltro].etiquetaLarga)}</span>` : ""} <span class="text-slate-400 font-normal">(${filasSup.length})</span></span>
+        <span>Supervisores registrados${turnoA ? ` · <span class="text-indigo-600">${esc(turnoA.tn.etiquetaLarga)}</span>` : ""} <span class="text-slate-400 font-normal">(${filasSup.length})</span></span>
       </div>
 
       <!-- Móvil: listado compacto con detalle en ventana -->
@@ -4816,12 +4858,12 @@
       };
       statsBtn.addEventListener("click", () => { ADMIN_STATE.showStats = !ADMIN_STATE.showStats; pintarStats(); });
       pintarStats();
-      $("#expExcel").addEventListener("click", () => descargarExcel(ev, asistMostrada));
-      $("#expPDF").addEventListener("click", () => descargarPDF(ev, asistMostrada));
-      const bef = $("#expFotos"); if (bef) bef.addEventListener("click", () => modalCompartir(ev, asistMostrada));
-      $("#compartir").addEventListener("click", () => modalCompartir(ev, asistMostrada));
+      $("#expExcel").addEventListener("click", () => descargarExcel(evDescarga, asistMostrada));
+      $("#expPDF").addEventListener("click", () => descargarPDF(evDescarga, asistMostrada));
+      const bef = $("#expFotos"); if (bef) bef.addEventListener("click", () => modalCompartir(evDescarga, asistMostrada));
+      $("#compartir").addEventListener("click", () => modalCompartir(evDescarga, asistMostrada));
       if ($("#menuEv")) $("#menuEv").addEventListener("click", () => abrirMenuEvento(ev));
-      const bcm = $("#compartirMovil"); if (bcm) bcm.addEventListener("click", () => modalCompartir(ev, asistMostrada));
+      const bcm = $("#compartirMovil"); if (bcm) bcm.addEventListener("click", () => modalCompartir(evDescarga, asistMostrada));
       const bcg = $("#consultarGuardiaBtn"); if (bcg) bcg.addEventListener("click", modalConsultarGuardia);
       const bvt = $("#verificarTodosBtn"); if (bvt) bvt.addEventListener("click", () => { try { verificarTodosAsistido(ev, filas); } catch (_) {} });
       // Celular: botones compactos en la fila de íconos; hacen lo mismo que los de PC.
@@ -4930,7 +4972,7 @@
         else { b.value = ""; ADMIN_STATE.search = ""; filtrarLista(); }
       });
       filtrarLista();
-      main.querySelectorAll(".turnoChip").forEach(c => c.addEventListener("click", () => { ADMIN_STATE.turnoFiltro = c.dataset.turno; renderMain(); }));
+      main.querySelectorAll("[data-turno-tab]").forEach(c => c.addEventListener("click", () => { ADMIN_STATE.turnoFiltro = c.dataset.turnoTab; renderMain(); }));
       main.querySelectorAll("[data-detail]").forEach(x => x.addEventListener("click", () => modalDetalleGuardia(asist.find(a => a.id === x.dataset.detail), ev)));
       if (ADMIN_STATE.bioRuts && ADMIN_STATE.bioRuts.size) pintarBioPiloto(main);
       main.querySelectorAll("[data-foto]").forEach(x => x.addEventListener("click", (e) => { e.stopPropagation(); const a = asist.find(a => a.id === x.dataset.foto); if (a && a.foto_url) { const nom = ((a.guardia && a.guardia.nombres || "") + " " + (a.guardia && a.guardia.apellidos || "")).trim(); verFotoIngresoModal(a.foto_url, nom, a); } }));
@@ -4964,6 +5006,12 @@
     function filtrarLista() {
       const q = normBusqueda(ADMIN_STATE.search);
       document.querySelectorAll("#main [data-search]").forEach(el => { el.hidden = !!q && !normBusqueda(el.dataset.search).includes(q); });
+      // El listado muestra un turno a la vez: si lo buscado también está en otra pestaña, se avisa con un acceso directo.
+      const aviso = $("#avisoOtroTurno"); if (!aviso) return;
+      const hay = !q ? [] : (ADMIN_STATE._otrosTurnos || []).map(g => ({ tn: g.tn, n: g.recs.filter(a => normBusqueda([a.rut, (a.guardia || {}).nombres, (a.guardia || {}).apellidos].join(" ")).includes(q)).length })).filter(x => x.n);
+      aviso.hidden = !hay.length;
+      aviso.innerHTML = hay.map(x => `<button type="button" data-ir-turno="${x.tn.clave}" class="badge" style="${colorTurno(x.tn)}">🔎 ${x.n} en ${esc(x.tn.etiqueta)} · Ver</button>`).join(" ");
+      aviso.querySelectorAll("[data-ir-turno]").forEach(b => b.addEventListener("click", () => { ADMIN_STATE.turnoFiltro = b.dataset.irTurno; renderMain(); }));
     }
 
     /* ---- Estadísticas y gráficas por evento ---- */
@@ -5535,7 +5583,7 @@
     <td data-label="${esSup ? 'Autorización' : 'Examen'}" class="pr-2">${esc(fechaFmt(g.fecha_ultimo_examen))}</td>
     <td data-label="Vigencia" class="pr-2">${badgeVigenciaCelda(v, ev, a, g)}</td>
     <td data-label="SIGES" class="pr-2 text-xs font-semibold ${esSup ? 'text-slate-400' : (v.siges === 'OK' ? 'text-green-700' : v.siges ? 'text-amber-700' : 'text-slate-400')}">${esSup ? "—" : esc(v.siges || "—")}</td>
-    ${usaT ? `<td data-label="Turno" class="pr-2">${tn ? `<span class="badge b-gris" style="background:#e0e7ff;color:#3730a3" title="${esc(tn.rango)}">${esc(tn.etiqueta)}</span>` : "—"}</td>` : ""}
+    ${usaT ? `<td data-label="Turno" class="pr-2">${tn ? `<span class="badge b-gris" style="${colorTurno(tn)}" title="${esc(tn.rango)}">${esc(tn.etiqueta)}</span>` : "—"}</td>` : ""}
     <td data-label="Ingreso" class="pr-2 text-slate-500">${horaFmt(a.hora_ingreso)}</td>
     <td class="acciones whitespace-nowrap">
       ${g.aprobado === false ? `<button data-approve="${a.id}" class="font-bold px-2 py-0.5 rounded border mr-2" style="color:${esNuevoG ? '#dc2626' : '#ca8a04'};background:${esNuevoG ? '#fef2f2' : '#fefce8'};border-color:${esNuevoG ? '#f87171' : '#facc15'}" title="Aprobar ${esNuevoG ? 'nuevo guardia' : 'datos editados'}">✔ Aprobar</button>` : ''}
@@ -5701,7 +5749,7 @@
         <td data-label="${fechaLabel}" class="pr-2">${esc(fechaFmt(g.fecha_ultimo_examen))}</td>
         <td data-label="Vigencia" class="pr-2">${badgeVigenciaCelda(v, ev, a, g)}</td>
         <td data-label="SIGES" class="pr-2 text-xs font-semibold ${esSup ? 'text-slate-400' : (v.siges === 'OK' ? 'text-green-700' : v.siges ? 'text-amber-700' : 'text-slate-400')}">${esSup ? "—" : esc(v.siges || "—")}</td>
-        <td data-label="Turno" class="pr-2">${tn ? `<span class="badge b-gris" style="background:#e0e7ff;color:#3730a3" title="${esc(tn.rango)}">${esc(tn.etiqueta)}</span>` : "—"}</td>
+        <td data-label="Turno" class="pr-2">${tn ? `<span class="badge b-gris" style="${colorTurno(tn)}" title="${esc(tn.rango)}">${esc(tn.etiqueta)}</span>` : "—"}</td>
         <td data-label="Ingreso" class="pr-2 text-slate-500">${horaFmt(a.hora_ingreso)}</td>
       </tr>`;
     }
@@ -9161,11 +9209,12 @@
       if (recien.length) toast(`🔴 ${recien.length === 1 ? "Nuevo guardia" : recien.length + " guardias nuevos"}: ${recien.join(", ")} · pendiente de aprobación del administrador`, false, 7000);
     }
     async function renderEmpresa(slug, opts) {
-      VER_FOTOS_EMPRESA = true;   // la empresa ve solo la miniatura del perfil, hasta 4 h después de iniciado el turno
+      VER_FOTOS_EMPRESA = true;   // la empresa ve solo la miniatura del perfil
       app.innerHTML = `<div class="min-h-screen flex items-center justify-center text-slate-400">Cargando…</div>`;
       let ev = null; try { ev = await Data.getEventoBySlug(slug); } catch (e) { }
       if (!ev) { app.innerHTML = `<div class="min-h-screen flex items-center justify-center p-6"><div class="card p-6 text-center"><div class="text-4xl mb-2">🚫</div><h1 class="font-bold text-slate-800">Evento no encontrado</h1></div></div>`; return; }
       EV_EMPRESA = ev;
+      EMPRESA_STATE._turnoVivo = null;   // al abrir, siempre el turno en curso
       // Link "solo vista" (?ver=...): se valida la firma y el vencimiento de 12 h.
       const ver = new URLSearchParams(location.search).get("ver");
       SOLO_VISTA = !!(opts && opts.soloVista);
@@ -9186,7 +9235,6 @@
         try { const ps = {}; (await Data.listPuestos(ev.id)).forEach(p => { ps[p.id] = p.nombre; }); EMPRESA_STATE._puestosMap = ps; } catch (_) { EMPRESA_STATE._puestosMap = {}; }
         // Supervisores en su propio listado, no se mezclan con los guardias.
         const asistGuardiasE = asist.filter(a => !a.es_supervisor);
-        const asistSupervisoresE = asist.filter(a => a.es_supervisor);
         const total = ev.cantidad_esperada || 0;
         const usaT = eventoUsaTurnos(ev);
         // Duplicados por turno (ver marcarDuplicados): un guardia en turnos distintos no es duplicado.
@@ -9196,15 +9244,27 @@
         asistGuardiasE.forEach(a => { const tn = calcularTurno(a.hora_ingreso, ev); if (tn) { if (!turnosMapE[tn.clave]) turnosMapE[tn.clave] = { ...tn, count: 0 }; turnosMapE[tn.clave].count++; } });
         const turnosArrE = Object.values(turnosMapE).sort((x, y) => x.clave - y.clave);
         // Un turno se considera FINALIZADO (📁 historial) 2 h después de su término (GRACIA_TURNO_MS).
-        // Los turnos finalizados NO se muestran en el listado ni en el resumen: pasan a la carpeta
-        // "Historial" (botón dentro del QR). Así el listado y el resumen quedan SIEMPRE actualizados
-        // al/los turno(s) vigente(s).
-        const turnoFinalizadoE = a => { const tn = calcularTurno(a.hora_ingreso, ev); return !!(tn && Date.now() > tn.fin.getTime() + GRACIA_TURNO_MS); };
         const chipFinalizadoE = t => Date.now() > (t.fin.getTime ? t.fin.getTime() : new Date(t.fin).getTime()) + GRACIA_TURNO_MS;
-        const activoE = a => !(usaT && turnoFinalizadoE(a));
-        const filasG = asistGuardiasE.filter(activoE);   // guardias del turno vigente
-        const filasS = asistSupervisoresE.filter(activoE); // supervisores del turno vigente
-        const asistActiva = asist.filter(activoE);        // todo lo vigente (para descargar el turno actual)
+        // Una pestaña por turno (ver gruposPorTurno). Al abrir, o si cambió el turno en curso con la
+        // pantalla abierta, se muestra el que está en curso.
+        const gruposE = gruposPorTurno(asist, ev);
+        if (usaT && EMPRESA_STATE._turnoVivo !== gruposE[0].tn.clave) EMPRESA_STATE._turnoVer = EMPRESA_STATE._turnoVivo = gruposE[0].tn.clave;
+        const turnoE = gruposE.find(g => g.tn.clave === EMPRESA_STATE._turnoVer) || gruposE[0] || null;
+        const asistActiva = usaT ? (turnoE ? turnoE.recs : []) : asist;   // turno de la pestaña abierta (y sus descargas)
+        const filasG = asistActiva.filter(a => !a.es_supervisor);
+        const filasS = asistActiva.filter(a => a.es_supervisor);
+        const pestanasE = usaT ? pestanasTurnoHTML(gruposE, turnoE, false) : "";
+        // Listado de un turno: tarjetas en celular y tabla en PC (solo lectura).
+        const listaE = (filas, sup, vacio) => `
+        <div class="md:hidden gCardWrap">
+          ${filas.length ? filas.map((a, i) => filaMovil(a, i, ev, rutCountE, nomCountE, "empresa")).join("") : `<div class="text-center text-slate-400 py-6 text-sm">${vacio}</div>`}
+        </div>
+        <div class="hidden md:block p-3 overflow-x-auto">
+          <table class="resp w-full text-sm">
+            <thead class="text-left"><tr class="text-white" style="background:${sup ? "#0369a1" : "#0f5323"}"><th class="py-2 px-2 rounded-tl-lg">#</th><th class="px-2">RUT</th><th class="px-2 text-center">Img</th><th class="px-2">Nombre</th><th class="px-3 text-center" style="width:14rem;white-space:nowrap">Distribución</th><th class="px-2">Teléfono</th><th class="px-2">${sup ? "Autorización" : "Examen"}</th><th class="px-2 text-center">Vigencia</th><th class="px-2">SIGES</th><th class="px-2">Turno</th><th class="px-2 rounded-tr-lg">Ingreso</th></tr></thead>
+            <tbody>${filas.length ? filas.map((a, i) => filaEmpresa(a, i, ev)).join("") : `<tr><td colspan="11" class="text-center text-slate-400 py-6">${vacio}</td></tr>`}</tbody>
+          </table>
+        </div>`;
         const nSupE = filasS.length;
         const pct = total ? Math.min(100, Math.round(filasG.length / total * 100)) : 0;
         const cont = (estado) => filasG.filter(a => calcularVigencia(a.guardia?.fecha_ultimo_examen).estado === estado).length;
@@ -9295,43 +9355,23 @@
               ${themeBtnHTML("themeBtnEmp")}
             </span>
           </div>
-          <div class="flex items-center justify-between gap-2 flex-wrap mt-2">
-            <span class="text-xs font-normal">${eventoInfoHTML(ev)}${usaT ? ` <span class="text-indigo-600">· turno vigente</span>` : ""}</span>
-            <span class="flex items-center gap-2">
-              <button id="empXls" class="text-xs font-bold px-2.5 py-1 border border-green-200 rounded-lg text-green-700 bg-green-50 hover:bg-green-100 whitespace-nowrap" title="Descargar el listado del turno vigente en Excel">📊 Excel</button>
-              <button id="empPdf" class="text-xs font-bold px-2.5 py-1 border border-red-200 rounded-lg text-red-600 bg-red-50 hover:bg-red-100 whitespace-nowrap" title="Descargar el listado del turno vigente en PDF">📄 PDF</button>
+          <div class="turnoFila flex items-center justify-between gap-2 flex-wrap mt-2">
+            ${pestanasE || `<span class="text-xs font-normal">${eventoInfoHTML(ev)}</span>`}
+            <span class="flex items-center gap-1.5 md:gap-2 ml-auto">
+              <button id="empXls" class="text-xs font-bold px-2.5 py-1 border border-green-200 rounded-lg text-green-700 bg-green-50 hover:bg-green-100 whitespace-nowrap" title="Descargar el listado de este turno en Excel">📊 Excel</button>
+              <button id="empPdf" class="text-xs font-bold px-2.5 py-1 border border-red-200 rounded-lg text-red-600 bg-red-50 hover:bg-red-100 whitespace-nowrap" title="Descargar el listado de este turno en PDF">📄 PDF</button>
             </span>
           </div>
         </div>
-        <!-- Móvil: listado compacto con detalle en ventana (solo lectura) -->
-        <div class="md:hidden gCardWrap">
-          ${filasG.length ? filasG.map((a, i) => filaMovil(a, i, ev, rutCountE, nomCountE, "empresa")).join("") : `<div class="text-center text-slate-400 py-6 text-sm">${nTurnosHist ? "No hay guardias en el turno vigente. Revisa 📁 Historial (dentro del QR)." : "Aún no hay guardias registrados."}</div>`}
-        </div>
-        <!-- Escritorio: tabla completa -->
-        <div class="hidden md:block p-3 overflow-x-auto">
-          <table class="resp w-full text-sm">
-            <thead class="text-left"><tr class="text-white" style="background:#0f5323"><th class="py-2 px-2 rounded-tl-lg">#</th><th class="px-2">RUT</th><th class="px-2 text-center">Img</th><th class="px-2">Nombre</th><th class="px-3 text-center" style="width:14rem;white-space:nowrap">Distribución</th><th class="px-2">Teléfono</th><th class="px-2">Examen</th><th class="px-2 text-center">Vigencia</th><th class="px-2">SIGES</th><th class="px-2">Turno</th><th class="px-2 rounded-tr-lg">Ingreso</th></tr></thead>
-            <tbody>${filasG.length ? filasG.map((a, i) => filaEmpresa(a, i, ev)).join("") : `<tr><td colspan="11" class="text-center text-slate-400 py-6">${nTurnosHist ? "No hay guardias en el turno vigente. Revisa 📁 Historial (dentro del QR)." : "Aún no hay guardias registrados."}</td></tr>`}</tbody>
-          </table>
-        </div>
+        ${listaE(filasG, false, turnoE && gruposE.length + nTurnosHist > 1 ? "No hay guardias en este turno." : "Aún no hay guardias registrados.")}
       </div>
 
       <div class="card mt-2">
         <div class="px-3 py-2 border-b border-slate-100 font-semibold text-slate-700 flex items-center gap-2">
           <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 flex-shrink-0">🤵 SUPERVISOR</span>
-          <span>Supervisores (${filasS.length})${usaT ? ` <span class="text-indigo-600 font-normal text-xs">· turno vigente</span>` : ""}</span>
+          <span>Supervisores (${filasS.length})${turnoE && turnoE.tn ? ` <span class="text-indigo-600 font-normal text-xs">· ${esc(turnoE.tn.etiqueta)}</span>` : ""}</span>
         </div>
-        <!-- Móvil: listado compacto (solo lectura) -->
-        <div class="md:hidden gCardWrap">
-          ${filasS.length ? filasS.map((a, i) => filaMovil(a, i, ev, rutCountE, nomCountE, "empresa")).join("") : `<div class="text-center text-slate-400 py-6 text-sm">${nSupE ? "No hay supervisores en este turno." : "Aún no hay supervisores registrados."}</div>`}
-        </div>
-        <!-- Escritorio: tabla -->
-        <div class="hidden md:block p-3 overflow-x-auto">
-          <table class="resp w-full text-sm">
-            <thead class="text-left"><tr class="text-white" style="background:#0369a1"><th class="py-2 px-2 rounded-tl-lg">#</th><th class="px-2">RUT</th><th class="px-2 text-center">Img</th><th class="px-2">Nombre</th><th class="px-3 text-center" style="width:14rem;white-space:nowrap">Distribución</th><th class="px-2">Teléfono</th><th class="px-2">Autorización</th><th class="px-2 text-center">Vigencia</th><th class="px-2">SIGES</th><th class="px-2">Turno</th><th class="px-2 rounded-tr-lg">Ingreso</th></tr></thead>
-            <tbody>${filasS.length ? filasS.map((a, i) => filaEmpresa(a, i, ev)).join("") : `<tr><td colspan="11" class="text-center text-slate-400 py-6">${nSupE ? "No hay supervisores en este turno." : "Aún no hay supervisores registrados."}</td></tr>`}</tbody>
-          </table>
-        </div>
+        ${listaE(filasS, true, "Aún no hay supervisores registrados.")}
       </div>
       <p class="text-center text-xs text-slate-400 mt-4 flex items-center justify-center gap-2"><img src="images/logo-original.webp" class="w-5 h-5 opacity-60" alt="">Vista de solo lectura</p>
     </div>`;
@@ -9364,8 +9404,10 @@
         app.querySelectorAll("[data-goto-puesto]").forEach(x => x.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); abrirDistribucion(ev, { focusPuestoId: x.dataset.gotoPuesto }); }));
         // Descargar el listado del TURNO VIGENTE (guardias + supervisores activos) en Excel o PDF.
         // Los turnos anteriores se descargan desde la carpeta 📁 Historial.
-        if ($("#empXls")) $("#empXls").addEventListener("click", () => descargarExcel(ev, asistActiva));
-        if ($("#empPdf")) $("#empPdf").addEventListener("click", () => descargarPDF(ev, asistActiva));
+        const evDescarga = turnoE && turnoE !== gruposE[0] ? turnoEvPseudo(ev, turnoE) : ev;   // otra pestaña: el archivo lleva el nombre del turno
+        if ($("#empXls")) $("#empXls").addEventListener("click", () => descargarExcel(evDescarga, asistActiva));
+        if ($("#empPdf")) $("#empPdf").addEventListener("click", () => descargarPDF(evDescarga, asistActiva));
+        app.querySelectorAll("[data-turno-tab]").forEach(b => b.addEventListener("click", () => { EMPRESA_STATE._turnoVer = +b.dataset.turnoTab; paint(); }));
         bindThemeToggle($("#themeBtnEmp")); // botón día/noche junto a los chips H/M (vista empresa)
         // Carpeta Historial (dentro del QR): abre los turnos anteriores para ver/descargar.
         if ($("#empHist")) $("#empHist").addEventListener("click", () => modalHistorialTurnos(ev));
@@ -9389,17 +9431,16 @@
       };
       await paint();
       // Sin refresco periódico: la vista se actualiza SOLO cuando llega un cambio en tiempo real.
-      // Además se programa un repintado justo cuando vence algo por hora: la foto de un ingreso
-      // (4 h) o el fin de un turno (pasa al historial), para no mostrar nada fuera de plazo.
+      // Además se programa un repintado justo cuando un turno empieza, termina o pasa al
+      // historial, para que los bloques por turno queden siempre al día.
       if (EMPRESA_STATE._tick) clearInterval(EMPRESA_STATE._tick);
       const programarVencimiento = async () => {
         clearTimeout(EMPRESA_STATE._vence);
         let as = []; try { as = await Data.listAsistencias(ev.id); } catch (_) { return; }
         const ahora = Date.now(), tiempos = [];
         as.forEach(a => {
-          if (a.foto_url) tiempos.push(limiteFotoEmpresa(a));
           const tn = eventoUsaTurnos(ev) ? calcularTurno(a.hora_ingreso, ev) : null;
-          if (tn) tiempos.push(tn.fin.getTime() + GRACIA_TURNO_MS);
+          if (tn) tiempos.push(tn.inicio.getTime(), tn.fin.getTime(), tn.fin.getTime() + GRACIA_TURNO_MS);
         });
         const prox = Math.min(...tiempos.filter(t => t > ahora));
         if (isFinite(prox)) EMPRESA_STATE._vence = setTimeout(() => { if (Data.refrescar) Data.refrescar(); if (!pausaApp.saltar()) repintar(); }, Math.min(prox - ahora + 1000, 2 ** 31 - 1));

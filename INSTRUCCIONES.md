@@ -142,8 +142,8 @@ Netlify (la misma que usa la biometría). Pon siempre la fecha del evento: un ev
 - La función `fotos` solo entrega enlaces para **ver** o **bajar** fotos si recibe el **PIN de administrador**
   (lo comprueba en Supabase). El panel lo envía solo, con el PIN con que se entró.
 - Cada enlace para ver una foto **vence en 1 hora**.
-- La vista de **empresa** muestra **solo la miniatura** del perfil (sin ampliar ni descargar), hasta 4 h después
-  de que empieza el turno (sin turnos: 4 h desde el ingreso). No usa PIN: la función entrega solo miniaturas del evento de su enlace, nunca la foto completa.
+- La vista de **empresa** muestra **solo la miniatura** del perfil (sin ampliar ni descargar), en todo momento
+  hasta que se borran al terminar el evento. No usa PIN: la función entrega solo miniaturas del evento de su enlace, nunca la foto completa.
 - Subir la foto al registrar el ingreso sigue sin PIN (lo hace el guardia), con enlace de 10 minutos.
 
 ## 🗑️ Borrado del registro de asistencia (11 días después del evento)

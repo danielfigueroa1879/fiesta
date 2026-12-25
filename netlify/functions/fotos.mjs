@@ -9,8 +9,8 @@
 //   { accion: "subir",  evento_id, asistencia_id, tipo, tipoMini } -> enlaces PUT (foto + miniatura)
 //   { accion: "ver",    pin, paths: ["<evento>/<asistencia>.webp", ...] } -> { urls: {path: url}, vence }
 //   { accion: "ver_mini", slug, asistencias: [id, ...] } -> { urls: {path_t: url}, vence }
-//      (vista empresa, SIN PIN: solo miniaturas, nunca la foto completa, de ese evento y
-//       hasta 4 h después de que empieza el turno; lo comprueba esta función en Supabase)
+//      (vista empresa, SIN PIN: solo miniaturas, nunca la foto completa, de ese evento;
+//       lo comprueba esta función en Supabase)
 //   { accion: "bajar",  pin, paths: [...] } -> miniaturas en base64 (respaldo del PDF/Excel)
 //      (ver y bajar exigen el PIN de administrador: sin él responden 401)
 //   { accion: "borrar", pin, paths: [...] } | { accion: "borrar", pin, prefijo: "<evento_id>" }
@@ -107,7 +107,7 @@ async function asistenciaParaSubir(evId, asisId) {
 }
 
 // Diferencia (ms) entre la hora de Chile y UTC en el instante `ms`.
-export function desfaseChile(ms) {
+function desfaseChile(ms) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Santiago", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
   }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
@@ -122,44 +122,19 @@ export function instanteChile(fecha, minutos = 0) {
   return ms;
 }
 
-// Hasta cuándo (ms) puede ver la empresa la miniatura de un ingreso: 4 h desde que EMPIEZA su turno.
-// Partidos y eventos sin turnos: 4 h desde el ingreso. Mismo cálculo que calcularTurno() en
-// index.html (incluida la llegada temprana, hasta 2 h antes), en hora de Chile.
-const EMPRESA_MS = 4 * 60 * 60 * 1000;
-export function limiteEmpresa(horaIngreso, ev) {
-  const t = Date.parse(horaIngreso);
-  if (isNaN(t)) return 0;
-  if (ev.tipo === "partido" || ev.usa_turnos === false) return t + EMPRESA_MS;
-  let H = parseFloat(ev.turno_horas);
-  if (!(H > 0)) H = 12;
-  H = Math.min(24, Math.max(1, H));
-  const m = /^(\d{1,2}):(\d{2})/.exec(ev.turno_inicio || "08:00");
-  const startMin = m ? Math.min(23, +m[1]) * 60 + Math.min(59, +m[2]) : 480;
-  const local = new Date(t + desfaseChile(t));   // sus campos UTC son la hora de Chile
-  let delta = local.getUTCHours() * 60 + local.getUTCMinutes() - (startMin - Math.min(120, Math.floor(H * 30)));
-  if (delta < 0) { delta += 1440; local.setUTCDate(local.getUTCDate() - 1); }
-  const idx = Math.floor(delta / (H * 60));
-  return instanteChile(local.toISOString().slice(0, 10), startMin) + idx * H * 3600000 + EMPRESA_MS;
-}
-
-// VISTA EMPRESA: asistencias del evento (por el slug de su enlace) con foto en R2 y aún en plazo:
-// limites = Map(id -> hasta cuándo se puede ver). Devuelve null si el evento no existe.
-async function fotosDeEmpresa(slug) {
+// VISTA EMPRESA: de las asistencias pedidas, las que son del evento (por el slug de su enlace) y
+// tienen foto en R2. Devuelve null si el evento no existe.
+async function fotosDeEmpresa(slug, pedidas) {
   const pedir = async q => {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${q}`, { headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${SUPABASE_ANON_KEY}` } });
     if (!r.ok) throw new Error("supabase " + r.status);
     return r.json();
   };
-  const ev = await pedir(`eventos?select=id,tipo,usa_turnos,turno_horas,turno_inicio&slug=eq.${encodeURIComponent(slug)}&limit=1`);
+  const ev = await pedir(`eventos?select=id&slug=eq.${encodeURIComponent(slug)}&limit=1`);
   if (!Array.isArray(ev) || !ev.length) return null;
-  const desde = encodeURIComponent(new Date(Date.now() - EMPRESA_MS - 2 * 3600000).toISOString());   // 2 h más: llegada temprana
-  const as = await pedir(`asistencias?select=id,foto_url,hora_ingreso&evento_id=eq.${ev[0].id}&hora_ingreso=gt.${desde}&order=hora_ingreso.desc`);
-  const limites = new Map();
-  for (const a of as) {
-    const limite = limiteEmpresa(a.hora_ingreso, ev[0]);
-    if (String(a.foto_url || "").startsWith("r2:") && limite > Date.now()) limites.set(a.id, limite);
-  }
-  return { evento: ev[0].id, limites };
+  if (!pedidas.length) return { evento: ev[0].id, ids: [] };
+  const as = await pedir(`asistencias?select=id,foto_url&evento_id=eq.${ev[0].id}&id=in.(${pedidas.join(",")})`);
+  return { evento: ev[0].id, ids: as.filter(a => String(a.foto_url || "").startsWith("r2:")).map(a => a.id) };
 }
 
 // Devuelve cuántas se borraron y cuáles fallaron (para que el panel no olvide su referencia).
@@ -254,16 +229,14 @@ export default async (req) => {
     if (b.accion === "ver_mini") {
       const slug = typeof b.slug === "string" ? b.slug : "";
       if (!slug || slug.length > 200) return json({ error: "evento inválido" }, 400);
-      const d = await fotosDeEmpresa(slug);
+      const pedidas = (Array.isArray(b.asistencias) ? b.asistencias.slice(0, 200) : []).filter(id => typeof id === "string" && RE_UUID.test(id));
+      const d = await fotosDeEmpresa(slug, pedidas);
       if (!d) return json({ error: "evento no encontrado" }, 404);
       const fecha = inicioVentana();
       const urls = {};
-      for (const id of Array.isArray(b.asistencias) ? b.asistencias.slice(0, 300) : []) {
-        if (typeof id !== "string" || !RE_UUID.test(id) || !d.limites.has(id)) continue;
+      for (const id of d.ids) {
         const p = `${d.evento}/${id}_t.webp`;
-        // El enlace nunca dura más que el plazo de la empresa.
-        const expira = Math.min(VIGENCIA_S, Math.ceil((d.limites.get(id) - fecha.getTime()) / 1000));
-        urls[p] = prefirmar(cfg, { metodo: "GET", clave: p, fecha, expira });
+        urls[p] = prefirmar(cfg, { metodo: "GET", clave: p, fecha, expira: VIGENCIA_S });
       }
       return json({ urls, vence: fecha.getTime() + VIGENCIA_S * 1000 });
     }
