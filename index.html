@@ -1293,11 +1293,14 @@
     .turnoTab[aria-selected="true"] { border-color: #fff; box-shadow: 0 0 0 3px #dc2626; }   /* pestaña abierta: contorno rojo */
     /* Celular: solo "Noche 6" / "Día 3" en una línea, a la misma altura que Excel y PDF. */
     @media (max-width: 767px) {
-      .turnoTab { padding: 0 .4rem; height: 26px; font-size: 12px; line-height: 1; }
+      .turnoTab { padding: 0 .4rem; height: 20px; font-size: 11.5px; line-height: 1; border-width: 0; border-radius: .4rem; }
       .turnoTab small, .turnoTab .soloPc { display: none; }
-      .turnoTabN { font-size: 10px; padding: 0 .28rem; }
-      .turnoTab[aria-selected="true"] { border-width: 1px; box-shadow: 0 0 0 2px #dc2626; }
-      #empXls, #empPdf { padding: 0 .4rem; height: 26px; font-size: 11px; }
+      .turnoTabN { font-size: 10px; padding: 0 .1rem; border: 0; background: none; }
+      .turnoTab[aria-selected="true"] { box-shadow: 0 0 0 2px #dc2626; }
+      #empXls, #empPdf { padding: 0 .4rem; height: 20px; font-size: 10.5px; line-height: 1; border-radius: .4rem; }
+      /* Se ven bajos, pero el área que responde al dedo es más alta. */
+      .turnoTab, #empXls, #empPdf { position: relative; }
+      .turnoTab::after, #empXls::after, #empPdf::after { content: ""; position: absolute; inset: -8px -2px; }
     }
 
     #modalBox { overscroll-behavior: contain; }
