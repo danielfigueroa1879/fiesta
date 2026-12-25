@@ -1596,11 +1596,11 @@
       });
       return [m[vivo.clave], ...Object.values(m).filter(g => g.tn !== vivo).sort((x, y) => y.tn.clave - x.tn.clave)];
     }
-    // Botones de turno. "sel" = grupo abierto (null = "Todos", solo admin).
-    function pestanasTurnoHTML(grupos, sel, conTodos) {
+    // Botones de turno. "sel" = grupo abierto (null = "Todos").
+    function pestanasTurnoHTML(grupos, sel) {
       const n = g => g.recs.filter(a => !a.es_supervisor).length;
       const boton = (clave, abierto, estilo, titulo, num, nombre) => `<button type="button" role="tab" aria-selected="${abierto}" data-turno-tab="${clave}" title="${esc(titulo)}" class="turnoTab" style="${estilo}"><b>${num}</b>${esc(nombre)}</button>`;
-      return `<div class="flex gap-2 flex-wrap items-center" role="tablist" aria-label="Turnos">${grupos.map(g => boton(g.tn.clave, g === sel, colorTurno(g.tn), g.tn.etiquetaLarga, n(g), g.tn.perDay === 2 ? g.tn.nombre : g.tn.etiqueta)).join("")}${conTodos ? boton("all", !sel, "background:#e2e8f0;color:#334155", "Todos los turnos de esta lista", grupos.reduce((t, g) => t + n(g), 0), "Todos") : ""}${sel ? `<span class="hidden md:inline text-xs text-slate-500 ml-1">${estadoTurno(sel.tn)} · ${esc(sel.tn.fecha)} · ${esc(sel.tn.rango)}</span>` : ""}</div>`;
+      return `<div class="flex gap-2 flex-wrap items-center" role="tablist" aria-label="Turnos">${grupos.map(g => boton(g.tn.clave, g === sel, colorTurno(g.tn), g.tn.etiquetaLarga, n(g), g.tn.perDay === 2 ? g.tn.nombre : g.tn.etiqueta)).join("")}${grupos.length > 1 ? boton("all", !sel, "background:#e2e8f0;color:#334155", "Todos los turnos de esta lista", grupos.reduce((t, g) => t + n(g), 0), "Todos") : ""}${sel ? `<span class="hidden md:inline text-xs text-slate-500 ml-1">${estadoTurno(sel.tn)} · ${esc(sel.tn.fecha)} · ${esc(sel.tn.rango)}</span>` : ""}</div>`;
     }
 
     function calcularTurno(iso, ev) {
@@ -4605,7 +4605,7 @@
       const asistMostrada = [...filas, ...filasSup];
 
       const evDescarga = turnoA && turnoA !== gruposA[0] ? turnoEvPseudo(ev, turnoA) : ev;   // otra pestaña: el archivo lleva el nombre del turno
-      const turnosBar = usaT ? pestanasTurnoHTML(gruposA, turnoA, gruposA.length > 1) : "";
+      const turnosBar = usaT ? pestanasTurnoHTML(gruposA, turnoA) : "";
 
       // Estadísticas y resumen: sobre lo MOSTRADO (turno vigente / filtrado), no sobre el histórico.
       const nV = filas.filter(a => calcularVigencia(a.guardia?.fecha_ultimo_examen).estado === "VIGENTE").length;
@@ -9219,7 +9219,7 @@
       let ev = null; try { ev = await Data.getEventoBySlug(slug); } catch (e) { }
       if (!ev) { app.innerHTML = `<div class="min-h-screen flex items-center justify-center p-6"><div class="card p-6 text-center"><div class="text-4xl mb-2">🚫</div><h1 class="font-bold text-slate-800">Evento no encontrado</h1></div></div>`; return; }
       EV_EMPRESA = ev;
-      EMPRESA_STATE._turnoVivo = null;   // al abrir, siempre el turno en curso
+      EMPRESA_STATE._turnoVivo = EMPRESA_STATE._turnoVer = null;   // al abrir, siempre el turno en curso
       // Link "solo vista" (?ver=...): se valida la firma y el vencimiento de 12 h.
       const ver = new URLSearchParams(location.search).get("ver");
       SOLO_VISTA = !!(opts && opts.soloVista);
@@ -9253,12 +9253,17 @@
         // Una pestaña por turno (ver gruposPorTurno). Al abrir, o si cambió el turno en curso con la
         // pantalla abierta, se muestra el que está en curso.
         const gruposE = gruposPorTurno(asist, ev);
-        if (usaT && EMPRESA_STATE._turnoVivo !== gruposE[0].tn.clave) EMPRESA_STATE._turnoVer = EMPRESA_STATE._turnoVivo = gruposE[0].tn.clave;
-        const turnoE = gruposE.find(g => g.tn.clave === EMPRESA_STATE._turnoVer) || gruposE[0] || null;
-        const asistActiva = usaT ? (turnoE ? turnoE.recs : []) : asist;   // turno de la pestaña abierta (y sus descargas)
+        if (usaT && EMPRESA_STATE._turnoVivo !== gruposE[0].tn.clave) {
+          EMPRESA_STATE._turnoVivo = gruposE[0].tn.clave;
+          if (EMPRESA_STATE._turnoVer !== "all") EMPRESA_STATE._turnoVer = null;
+        }
+        const verTodosE = gruposE.length > 1 && EMPRESA_STATE._turnoVer === "all";
+        const turnoE = !usaT || verTodosE ? null : (gruposE.find(g => String(g.tn.clave) === EMPRESA_STATE._turnoVer) || gruposE[0]);
+        const enPantallaE = usaT ? new Set((turnoE ? [turnoE] : gruposE).flatMap(g => g.recs)) : null;
+        const asistActiva = asist.filter(a => !enPantallaE || enPantallaE.has(a));   // lo de la pestaña abierta (y sus descargas)
         const filasG = asistActiva.filter(a => !a.es_supervisor);
         const filasS = asistActiva.filter(a => a.es_supervisor);
-        const pestanasE = usaT ? pestanasTurnoHTML(gruposE, turnoE, false) : "";
+        const pestanasE = usaT ? pestanasTurnoHTML(gruposE, turnoE) : "";
         // Listado de un turno: tarjetas en celular y tabla en PC (solo lectura).
         const listaE = (filas, sup, vacio) => `
         <div class="md:hidden gCardWrap">
@@ -9412,7 +9417,7 @@
         const evDescarga = turnoE && turnoE !== gruposE[0] ? turnoEvPseudo(ev, turnoE) : ev;   // otra pestaña: el archivo lleva el nombre del turno
         if ($("#empXls")) $("#empXls").addEventListener("click", () => descargarExcel(evDescarga, asistActiva));
         if ($("#empPdf")) $("#empPdf").addEventListener("click", () => descargarPDF(evDescarga, asistActiva));
-        app.querySelectorAll("[data-turno-tab]").forEach(b => b.addEventListener("click", () => { EMPRESA_STATE._turnoVer = +b.dataset.turnoTab; paint(); }));
+        app.querySelectorAll("[data-turno-tab]").forEach(b => b.addEventListener("click", () => { EMPRESA_STATE._turnoVer = b.dataset.turnoTab; paint(); }));
         bindThemeToggle($("#themeBtnEmp")); // botón día/noche junto a los chips H/M (vista empresa)
         // Carpeta Historial (dentro del QR): abre los turnos anteriores para ver/descargar.
         if ($("#empHist")) $("#empHist").addEventListener("click", () => modalHistorialTurnos(ev));
