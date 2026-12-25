@@ -1570,8 +1570,8 @@
     // Así un evento configurado con inicio 20:00 igual llama "Día" al turno de 08:00 a 20:00.
     function nombreDiaNoche(inicio) { const h = inicio.getHours(); return h >= 6 && h < 18 ? "Día" : "Noche"; }
 
-    // Colores del turno en la vista empresa: Noche azul con letras blancas; Día amarillo con letras café.
-    function colorTurno(tn) { return tn.nombre === "Noche" ? "background:#1d4ed8;color:#ffffff" : (tn.nombre === "Día" ? "background:#fde047;color:#713f12" : "background:#e0e7ff;color:#3730a3"); }
+    // Colores del turno en la vista empresa: los mismos de los totales: Noche como "SPD" (azul, letras blancas) y Día como "Prórroga" (amarillo, letras café).
+    function colorTurno(tn) { return tn.nombre === "Noche" ? "background:#1b3a8f;color:#ffffff" : (tn.nombre === "Día" ? "background:#fef9c3;color:#854d0e" : "background:#e0e7ff;color:#3730a3"); }
 
     function calcularTurno(iso, ev) {
       if (!iso) return null;
