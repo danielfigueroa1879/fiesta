@@ -6376,6 +6376,40 @@
     // Directiva de Funcionamiento de la SPD (código + fecha), opcional. Se guarda en las mismas columnas
     // (resol_numero / resol_fecha) para no cambiar la base de datos; un evento antiguo cuyo valor es un n° de
     // resolución (solo dígitos y separadores) se sigue rotulando "Resol. DD.FF.".
+    // EMPRESAS HABITUALES (lista del formulario de evento). Cada una con su nombre de referencia y un patrón
+    // que reconoce las formas en que se ha escrito (p. ej. "Fonqui-Maquiseg", "FONQUI MAQUISEG SERV. INT. SPA").
+    // Ordenadas por cantidad de eventos. Las empresas escritas con "Otro…" en eventos existentes que no
+    // calzan con ninguna de estas también aparecen en la lista, después.
+    const EMPRESAS_HABITUALES = [
+      ["Fonqui-Maquiseg Servicios Integrales SpA", /fonqui/i],
+      ["Servicios Sicher Limitada", /sicher/i],
+      ["Consel Capacitaciones SpA", /consel/i],
+      ["North Security SC SpA", /north\s*security/i],
+      ["Seguridad y Servicios Gedeones SpA", /gedeones/i],
+      ["Fénix Seguridad SpA", /f[eé]nix/i],
+      ["Global Pro Group SpA", /global\s*pro/i],
+      ["Magaty Segurity SpA", /magaty/i],
+      ["SEP Security SpA", /\bsep\s*security/i],
+      ["Securitytank SpA", /security\s*tank/i],
+    ];
+    // Nombre de referencia de una empresa escrita de cualquier forma (o el mismo texto si no es habitual).
+    function empresaCanonica(n) {
+      const t = String(n || "").trim(); if (!t) return "";
+      const h = EMPRESAS_HABITUALES.find(([, re]) => re.test(t));
+      return h ? h[0] : t;
+    }
+    // Lista para el desplegable: las habituales y luego otras de los eventos cargados (sin repetir ni basura).
+    function empresasLista() {
+      const lista = EMPRESAS_HABITUALES.map(([n]) => n), vistas = new Set(lista.map(n => n.toLowerCase()));
+      const clave = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const claves = new Set(lista.map(clave)), extra = [];
+      (ADMIN_STATE.eventos || []).forEach(e => {
+        const c = empresaCanonica(e.empresa), k = clave(c);
+        if (!c || k.length < 4 || /^x+$/.test(k) || vistas.has(c.toLowerCase()) || claves.has(k)) return;
+        vistas.add(c.toLowerCase()); claves.add(k); extra.push(c);
+      });
+      return lista.concat(extra.sort((a, b) => a.localeCompare(b, "es")));
+    }
     function docEvLbl(e) { return /^[\d.\/ -]+$/.test(String(e.resol_numero || "").trim()) ? "Resol. DD.FF." : "Comprobante SPD"; }
     function docEvTxt(e) { return esc(e.resol_numero || "—") + (e.resol_fecha ? " · " + esc(fechaFmt(e.resol_fecha)) : ""); }
     function filaEventoExport(ev, i, c) {
@@ -8691,7 +8725,17 @@
             <option value="partido">Partido</option>
           </select>
         </div>
-        <div>${L("Empresa")}<input id="m_emp" class="fld fld-sm" placeholder="MAGATY" value="${edit ? esc(ev.empresa) : ""}"/></div>
+        <div>${L("Empresa")}${(() => {
+          // Lista desplegable de empresas habituales + "Otro…" para escribir una nueva.
+          const lista = empresasLista(), elegida = edit ? empresaCanonica(ev.empresa) : "";
+          const enLista = elegida && lista.includes(elegida);
+          return `<select id="m_emp_sel" class="fld fld-sm">
+            <option value="">Selecciona…</option>
+            ${lista.map(n => `<option value="${esc(n)}"${enLista && n === elegida ? " selected" : ""}>${esc(n)}</option>`).join("")}
+            <option value="__otro"${edit && ev.empresa && !enLista ? " selected" : ""}>Otro…</option>
+          </select>
+          <input id="m_emp" class="fld fld-sm mt-1${edit && ev.empresa && !enLista ? "" : " hidden"}" placeholder="Nombre de la empresa" value="${edit && !enLista ? esc(ev.empresa || "") : esc(enLista ? elegida : "")}"/>`;
+        })()}</div>
       </div>
       <div class="grid grid-cols-[3fr_1fr] gap-1.5">
         <div>
@@ -8785,6 +8829,12 @@
       dot.otros.forEach(o => addOtro(o.cargo, o.cantidad || ""));
       $("#m_otro_add").addEventListener("click", () => addOtro().querySelector(".m_otro_cargo").focus());
 
+      // Empresa: "Otro…" muestra el campo para escribir el nombre.
+      $("#m_emp_sel").addEventListener("change", e => {
+        const otro = e.target.value === "__otro", inp = $("#m_emp");
+        inp.classList.toggle("hidden", !otro);
+        if (otro) { inp.value = ""; inp.focus(); }
+      });
       // Selector de duración de turno: mostrar campo personalizado cuando corresponde
       const selTurno = $("#m_turno"), customWrap = $("#m_turno_custom_wrap"), customInput = $("#m_turno_custom");
       const presets = ["12", "8", "6", "24"];
@@ -8828,7 +8878,7 @@
         const esPart = selTipo.value === "partido";
         const partidoTxt = ($("#m_partido")?.value || "").trim();
         const nombre = esPart ? partidoTxt : $("#m_nom").value.trim();
-        const empresa = $("#m_emp").value.trim(), cant = parseInt($("#m_cant").value) || 0, fecha = $("#m_fecha").value || null;
+        const empresa = ($("#m_emp_sel").value === "__otro" ? $("#m_emp").value : $("#m_emp_sel").value).trim(), cant = parseInt($("#m_cant").value) || 0, fecha = $("#m_fecha").value || null;
         if (!nombre) { toast(esPart ? "Escribe el partido (ej: La Serena vs Huachipato)" : "El nombre es obligatorio", false); return; }
         if (!empresa) { toast("La empresa es obligatoria", false); return; }
         if (edit && !ev.id) { toast("Este evento no tiene ID válido (dato viejo). Recarga la página (Ctrl+Shift+R) y créalo de nuevo.", false); return; }
