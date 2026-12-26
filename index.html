@@ -4007,7 +4007,7 @@
         const tnNow = eventoUsaTurnos(e) ? calcularTurno(new Date().toISOString(), e) : null;
         const turnoTxt = tnNow ? `${esc(tnNow.etiqueta)} (${esc(tnNow.rango)})` : (eventoUsaTurnos(e) ? "—" : "Sin turnos");
         const resumen = abierto ? `<div class="evResumen rounded-b-lg px-3 py-2 -mt-px mb-1 text-[11px] space-y-1">
-        <div class="flex justify-between gap-2"><span class="evResLbl">📄 Resol. DD.FF.</span><span class="font-semibold text-right">${esc(e.resol_numero || "—")}${e.resol_fecha ? " · " + esc(fechaFmt(e.resol_fecha)) : ""}</span></div>
+        <div class="flex justify-between gap-2"><span class="evResLbl">📄 ${docEvLbl(e)}</span><span class="font-semibold text-right">${docEvTxt(e)}</span></div>
         <div class="flex justify-between gap-2"><span class="evResLbl">📅 Fechas</span><span class="font-semibold text-right">${esc(rango)}</span></div>
         <div class="flex justify-between gap-2"><span class="evResLbl whitespace-nowrap">${guardiaIcon()} GG.SS. · 🤵 SUP.</span><span class="font-semibold text-right whitespace-nowrap"><span data-reg="${e.id}">…</span>/${esc(e.cantidad_esperada || "—")} · <span data-regsup="${e.id}">…</span>/${dotacionEv(e).supervisores || "—"}</span></div>
         ${(() => { const d = dotacionEv(e); return d.otros.map(o => `<div class="flex justify-between gap-2"><span class="evResLbl">⭐ ${esc(o.cargo)}</span><span class="font-semibold text-right">${esc(o.cantidad || 1)}</span></div>`).join(""); })()}
@@ -4117,7 +4117,7 @@
         <div class="hcBody">
           ${lugar ? fila("📍 Lugar", esc(lugar)) : ""}
           ${fila("📅 Fechas", esc(rango))}
-          ${fila("📄 Resol. DD.FF.", esc(e.resol_numero || "—") + (e.resol_fecha ? " · " + esc(fechaFmt(e.resol_fecha)) : ""))}
+          ${fila("📄 " + docEvLbl(e), docEvTxt(e))}
           ${fila("🏷️ Tipo", esc(eventoTipoCorto(e)) + (esPartido(e) && e.partido ? ": " + esc(e.partido) : ""))}
           ${eventoUsaTurnos(e)
             ? fila("🕑 Turnos", esc(turnoConfigTexto(e))) + fila("⏱️ Turno actual", tnNow ? `${esc(tnNow.etiqueta)} (${esc(tnNow.rango)})` : "—")
@@ -4647,7 +4647,7 @@
         ${(() => {
           const d = dotacionEv(ev), sep = `<span class="text-slate-300">·</span>`;
           const partes = [];
-          if (ev.resol_numero || ev.resol_fecha) partes.push(`<span class="whitespace-nowrap">📄 Resol.<span class="hidden sm:inline"> DD.FF.</span> ${esc(ev.resol_numero || "—")}${ev.resol_fecha ? " · " + esc(fechaFmt(ev.resol_fecha)) : ""}</span>`);
+          if (ev.resol_numero || ev.resol_fecha) partes.push(`<span class="whitespace-nowrap">📄 ${docEvLbl(ev)} ${docEvTxt(ev)}</span>`);
           partes.push(`<span class="whitespace-nowrap" title="Guardias registrados / esperados por turno"><span class="sm:hidden">GG.SS.</span><span class="hidden sm:inline">Guardias</span> ${guardiaIcon()} <b class="text-slate-700">${filas.length}/${total || "—"}</b></span>`);
           partes.push(`<span class="whitespace-nowrap" title="Supervisores registrados / esperados por turno"><span class="sm:hidden">SUP.</span><span class="hidden sm:inline">Supervisores</span> 🤵 <b class="text-slate-700">${filasSup.length}/${d.supervisores || "—"}</b></span>`);
           d.otros.forEach(o => partes.push(`<span class="whitespace-nowrap" title="${esc(o.cargo)} por turno">⭐ <b class="text-slate-700">${esc(o.cantidad || 1)}</b> ${esc(o.cargo)}</span>`));
@@ -6357,7 +6357,7 @@
     // --- Columnas comunes del listado de eventos (Excel y PDF) ---
     // "Hora evento" = horario único (inicio a término) o la configuración de turnos;
     // "Citación GG.SS." = hora a la que deben presentarse los guardias.
-    const EV_EXP_COLS = ["N°", "Evento", "Empresa", "Dirección", "Comuna", "Tipo", "Hora evento", "Citación GG.SS.", "Desde", "Hasta", "N° Resol. DD.FF.", "Fecha Resol.", "Estado", "Esperados", "Registrados", "Supervisores"];
+    const EV_EXP_COLS = ["N°", "Evento", "Empresa", "Dirección", "Comuna", "Tipo", "Hora evento", "Citación GG.SS.", "Desde", "Hasta", "Comprobante SPD (código)", "Fecha comprobante SPD", "Estado", "Esperados", "Registrados", "Supervisores"];
     const EV_EXP_IZQ = [1, 2, 3, 4, 10];   // columnas alineadas a la izquierda
     const EV_EXP_TOT = 13;                 // columnas antes de los totales (Esperados/Registrados/Supervisores)
     function eventoTipoCorto(ev) {
@@ -6370,6 +6370,12 @@
       if (eventoUsaTurnos(ev)) return turnoConfigTexto(ev);
       return "—";
     }
+    // Respaldo del evento. Antes: Resolución DD.FF. (n° + fecha). Ahora: Comprobante de Envío de la Solicitud de
+    // Directiva de Funcionamiento de la SPD (código + fecha), opcional. Se guarda en las mismas columnas
+    // (resol_numero / resol_fecha) para no cambiar la base de datos; un evento antiguo cuyo valor es un n° de
+    // resolución (solo dígitos y separadores) se sigue rotulando "Resol. DD.FF.".
+    function docEvLbl(e) { return /^[\d.\/ -]+$/.test(String(e.resol_numero || "").trim()) ? "Resol. DD.FF." : "Comprobante SPD"; }
+    function docEvTxt(e) { return esc(e.resol_numero || "—") + (e.resol_fecha ? " · " + esc(fechaFmt(e.resol_fecha)) : ""); }
     function filaEventoExport(ev, i, c) {
       return [
         i + 1,
@@ -8707,8 +8713,8 @@
         <div>${L("Hasta" + (edit ? "" : " <span class='font-normal text-slate-400'>(opc.)</span>"))}<input id="m_fecha_hasta" type="date" class="fld fld-sm" value="${edit ? esc(ev.fecha_hasta || "") : ""}"/></div>
       </div>
       <div class="grid grid-cols-2 gap-1.5">
-        <div>${L("N° Resol. DD.FF.")}<input id="m_resol_num" class="fld fld-sm" placeholder="Ej: 1234" value="${edit ? esc(ev.resol_numero || "") : ""}"/></div>
-        <div>${L("Fecha resolución")}<input id="m_resol_fecha" type="date" class="fld fld-sm" value="${edit ? esc(ev.resol_fecha || "") : ""}"/></div>
+        <div>${L("Comprobante SPD · Código <span class='font-normal text-slate-400'>(opc.)</span>")}<input id="m_resol_num" class="fld fld-sm" placeholder="SOL-20261120-fd881c17" autocomplete="off" value="${edit ? esc(ev.resol_numero || "") : ""}"/></div>
+        <div>${L("Comprobante SPD · Fecha <span class='font-normal text-slate-400'>(opc.)</span>")}<input id="m_resol_fecha" type="date" class="fld fld-sm" value="${edit ? esc(ev.resol_fecha || "") : ""}"/></div>
       </div>
       <div id="m_turnos_row" class="mfBox">
         <div class="mfBoxT" id="m_turnos_tit">🕑 Turnos</div>
