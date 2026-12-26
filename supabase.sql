@@ -11,8 +11,8 @@ create table if not exists eventos (
   cantidad_esperada integer default 0,
   fecha_evento      date,
   slug              text unique not null,
-  resol_numero      text,                       -- N° de Resolución DD.FF. que autoriza el evento
-  resol_fecha       date,                       -- fecha de esa resolución
+  resol_numero      text,                       -- Código del Comprobante SPD (antes: N° de Resolución DD.FF.)
+  resol_fecha       date,                       -- fecha del Comprobante SPD (antes: fecha de la resolución)
   activo            boolean default true,
   tipo              text default 'evento',     -- 'evento' o 'partido'
   partido           text,                       -- si es partido: equipos (ej: La Serena vs Huachipato)
