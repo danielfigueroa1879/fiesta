@@ -6378,10 +6378,11 @@
     // resolución (solo dígitos y separadores) se sigue rotulando "Resol. DD.FF.".
     // EMPRESAS HABITUALES (lista del formulario de evento). Cada una con su nombre de referencia y un patrón
     // que reconoce las formas en que se ha escrito (p. ej. "Fonqui-Maquiseg", "FONQUI MAQUISEG SERV. INT. SPA").
+    // El 3.er dato (opcional) es el RUT de la empresa: se muestra en la lista, no se guarda en el evento.
     // Ordenadas por cantidad de eventos. Las empresas escritas con "Otro…" en eventos existentes que no
     // calzan con ninguna de estas también aparecen en la lista, después.
     const EMPRESAS_HABITUALES = [
-      ["Fonqui-Maquiseg Servicios Integrales SpA", /fonqui/i],
+      ["Fonqui Maquiseg Servicios Integrales Spa", /fonqui/i, "77.547.593-5"],
       ["Servicios Sicher Limitada", /sicher/i],
       ["Consel Capacitaciones SpA", /consel/i],
       ["North Security SC SpA", /north\s*security/i],
@@ -8731,7 +8732,7 @@
           const enLista = elegida && lista.includes(elegida);
           return `<select id="m_emp_sel" class="fld fld-sm">
             <option value="">Selecciona…</option>
-            ${lista.map(n => `<option value="${esc(n)}"${enLista && n === elegida ? " selected" : ""}>${esc(n)}</option>`).join("")}
+            ${lista.map(n => { const rut = (EMPRESAS_HABITUALES.find(h => h[0] === n) || [])[2]; return `<option value="${esc(n)}"${enLista && n === elegida ? " selected" : ""}>${esc(n)}${rut ? " · " + esc(rut) : ""}</option>`; }).join("")}
             <option value="__otro"${edit && ev.empresa && !enLista ? " selected" : ""}>Otro…</option>
           </select>
           <input id="m_emp" class="fld fld-sm mt-1${edit && ev.empresa && !enLista ? "" : " hidden"}" placeholder="Nombre de la empresa" value="${edit && !enLista ? esc(ev.empresa || "") : esc(enLista ? elegida : "")}"/>`;
