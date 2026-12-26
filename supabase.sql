@@ -37,6 +37,7 @@ alter table eventos add column if not exists orden integer;
 -- N° y fecha de la Resolución DD.FF. que autoriza el evento:
 alter table eventos add column if not exists resol_numero text;
 alter table eventos add column if not exists resol_fecha  date;
+alter table eventos add column if not exists aforo        integer;   -- aforo del evento (opcional)
 -- Rango de fechas del evento: fecha_evento = "desde"; fecha_hasta = "hasta" (opcional).
 alter table eventos add column if not exists fecha_hasta date;
 -- Biometría por evento: false = en este evento el ingreso queda solo con foto (botón 🧬 del panel).
